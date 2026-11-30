@@ -7,9 +7,10 @@ type, size and MD5, a structural map in order), its descriptive metadata as MODS
 METS, and as mods.xml), and a SHA-256 checksum file. A batch manifest lists every package
 with its URL, checksum, size and Merritt's who/what/when, for submitting them together.
 
-Columns are mapped by a small YAML file (maps/ucla-example.yaml), so a different template
-needs a different map, not different code. Rows with a problem (no identifier, a file that
-isn't there) are listed in packages.csv and not packaged.
+Columns are mapped by a small YAML file (maps/meap-example.yaml), so a different template
+needs a different map, not different code. A row can name its files exactly, or by object
+name for a multi-page object (see objects.py). Rows with a problem (no identifier, a file that
+isn't there, fewer files than the sheet says) are listed in packages.csv and not packaged.
 """
 
 import hashlib
@@ -24,6 +25,7 @@ import yaml
 
 from backlog_kit import __version__, csvio
 from backlog_kit.inventory import walk
+from backlog_kit.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
 
 METS = "http://www.loc.gov/METS/"
 MODS = "http://www.loc.gov/mods/v3"
@@ -45,26 +47,62 @@ def safe_name(identifier: str) -> str:
     return name[:120] or "object"
 
 
-def mods(row: dict, rules: list[dict]) -> ET.Element:
+def _rule_columns(rule: dict, sheet: csvio.Sheet) -> list[tuple[str, str | None]]:
+    """(header as written, role) for each column a MODS rule reads. ``columns: "Name.*"``
+    reads every matching column, and with ``role_from_header`` takes the role from the header
+    (Name.author -> author); placeholders a template ships with (Name.role1) are skipped."""
+    if rule.get("columns"):
+        out = []
+        for h in sheet.matching(rule["columns"]):
+            role = rule.get("role")
+            if rule.get("role_from_header"):
+                role = h.split(".", 1)[-1].strip().lower()
+                if re.fullmatch(r"role\s*\d*|rolex", role):
+                    continue
+            out.append((h, role))
+        return out
+    h = sheet.column(rule["column"])
+    return [(h, rule.get("role"))] if h else []
+
+
+def mods(row: dict, rules: list[dict], sheet: csvio.Sheet | None = None) -> ET.Element:
+    """MODS from a row. Each rule names a column (or ``columns``), a path of MODS elements,
+    and optionally: ``split`` (one element per value), ``attributes`` (on the last element),
+    ``parent_attributes`` (on the first), ``role``, ``merge``
+    (put the element in an existing parent of the same path rather than a new one),
+    ``lower`` and ``values`` (a lookup, after lowering) to fit a controlled list."""
+    sheet = sheet or csvio.Sheet(list(row), [row], [2], 1)
     root = ET.Element(_q(MODS, "mods"), {"version": "3.8"})
     for rule in rules:
-        value = (row.get(rule["column"]) or "").strip()
-        if not value:
-            continue
-        values = [v.strip() for v in value.split(rule["split"])] if rule.get("split") else [value]
-        for v in values:
-            if not v:
+        for header, role in _rule_columns(rule, sheet):
+            value = (row.get(header) or "").strip()
+            if not value or value == "-":
                 continue
-            parts = rule["element"].split("/")
-            parent = root
-            for tag in parts[:-1]:
-                parent = ET.SubElement(parent, _q(MODS, tag))
-            leaf = ET.SubElement(parent, _q(MODS, parts[-1]), rule.get("attributes") or {})
-            leaf.text = v
-            if rule.get("role"):
-                role = ET.SubElement(parent, _q(MODS, "role"))
-                term = ET.SubElement(role, _q(MODS, "roleTerm"), {"type": "text"})
-                term.text = rule["role"]
+            values = (
+                [v.strip() for v in value.split(rule["split"])] if rule.get("split") else [value]
+            )
+            for v in values:
+                if not v:
+                    continue
+                if rule.get("lower"):
+                    v = v.lower()
+                v = (rule.get("values") or {}).get(v.lower(), v)
+                parts = rule["element"].split("/")
+                parent = root
+                for depth, tag in enumerate(parts[:-1]):
+                    existing = parent.find(_q(MODS, tag)) if rule.get("merge") else None
+                    attrs = (rule.get("parent_attributes") or {}) if depth == 0 else {}
+                    parent = (
+                        existing
+                        if existing is not None
+                        else ET.SubElement(parent, _q(MODS, tag), attrs)
+                    )
+                leaf = ET.SubElement(parent, _q(MODS, parts[-1]), rule.get("attributes") or {})
+                leaf.text = v
+                if role:
+                    r = ET.SubElement(parent, _q(MODS, "role"))
+                    term = ET.SubElement(r, _q(MODS, "roleTerm"), {"type": "text"})
+                    term.text = role
     return root
 
 
@@ -137,15 +175,35 @@ def _cell(v: str) -> str:
     return (v or "").replace("|", ";").replace("\n", " ").strip()
 
 
+def _first(row: dict, sheet: csvio.Sheet, names) -> str:
+    """The first non-empty cell among column names (one, or a list), where a name may be a
+    pattern like "Name.*"."""
+    if not names:
+        return ""
+    headers = []
+    for name in [names] if isinstance(names, str) else names:
+        headers += sheet.matching(name) if "*" in name else [sheet.column(name)]
+    return next((row[h].strip() for h in headers if h and (row.get(h) or "").strip()), "")
+
+
 def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print) -> dict:
     root, out = Path(root).resolve(), Path(out)
     with open(map_path, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
-    rows = csvio.read(metadata)
+    sheet = csvio.read_sheet(
+        metadata, expect=cfg["files"], header_row=cfg.get("header_row"), sheet=cfg.get("sheet")
+    )
+    files_col = sheet.require(cfg["files"])
+    oid_col = sheet.column(cfg.get("object_id"))
+    local_col = sheet.column(cfg.get("local_id"))
+    count_col = sheet.column(cfg.get("count"))
+    seq_cfg = cfg.get("sequence") or {}
     known = {r["path"]: r for r in csvio.read(inventory)} if inventory else {}
-    by_name: dict[str, list[Path]] = {}
-    for p in walk(root):
-        by_name.setdefault(p.name.lower(), []).append(p)
+    index = Index(
+        ((p.name, p) for p in walk(root)),
+        sequence=seq_cfg.get("pattern", DEFAULT_SEQUENCE),
+        companions=cfg.get("companions"),
+    )
     if not base_url:
         base_url = "https://example.org/packages/"
         log(
@@ -155,27 +213,49 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print)
     base_url = base_url.rstrip("/") + "/"
     out.mkdir(parents=True, exist_ok=True)
     report, manifest = [], []
-    for line, row in enumerate(rows, start=2):
-        oid = (row.get(cfg["object_id"]) or "").strip()
-        local = (row.get(cfg.get("local_id", "")) or "").strip()
-        title = (row.get((cfg.get("manifest") or {}).get("title", "")) or "").strip()
+    m = cfg.get("manifest") or {}
+    for line, row in zip(sheet.lines, sheet.rows, strict=True):
+        names = split_names(row.get(files_col))
+        oid = (row.get(oid_col) or "").strip() if oid_col else ""
+        if oid_col == files_col:  # identified by its file name: the object's name, then
+            oid = PurePosixPath(names[0]).stem if len(names) == 1 and "." in names[0] else oid
+        local = (row.get(local_col) or "").strip() if local_col else ""
+        title = _first(row, sheet, m.get("title"))
         rec = {"object_id": oid or local, "local_id": local, "title": title}
-        names = [n.strip() for n in (row.get(cfg["files"]) or "").split("|") if n.strip()]
         problem = ""
         if not (oid or local):
             problem = f"row {line}: no identifier"
         elif not names:
             problem = f"row {line}: no files named"
-        files = []
+        paths: list[Path] = []
         for name in names if not problem else []:
-            found = by_name.get(PurePosixPath(name.replace("\\", "/")).name.lower(), [])
-            if not found:
+            hit = index.resolve(name)
+            if not hit.files:
                 problem = f"{name} isn't in the folder"
                 break
-            if len(found) > 1:
-                problem = f"{name} is in the folder {len(found)} times; which one?"
+            if not hit.complex and len(hit.files) > 1:
+                problem = f"{name} is in the folder {len(hit.files)} times; which one?"
                 break
-            p = found[0]
+            if hit.complex:
+                bad = sequence_problems(hit.sequences, bool(seq_cfg.get("leading_zero")))
+                if bad and seq_cfg.get("strict"):
+                    problem = f"{name}: {'; '.join(bad)}"
+                    break
+            paths += hit.files + hit.companions
+        if not problem and count_col:
+            counted = len(paths) - sum(
+                len(index.resolve(n).companions) for n in names
+            )  # companions (an access copy) aren't counted as the object's files
+            try:
+                want = int(float(row.get(count_col) or ""))
+            except ValueError:
+                want = None
+            if want is None:
+                problem = f"row {line}: {count_col.strip()} isn't a number"
+            elif want != counted:
+                problem = f"the sheet says {want} file{'s' if want != 1 else ''}, found {counted}"
+        files = []
+        for p in paths if not problem else []:
             rel = p.relative_to(root).as_posix()
             inv = known.get(rel, {})
             st = p.stat()
@@ -203,7 +283,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print)
             continue
         identifier = oid or local
         folder = safe_name(identifier)
-        mods_el = mods(row, cfg.get("mods", []))
+        mods_el = mods(row, cfg.get("mods", []), sheet)
         zip_path = out / f"{folder}.zip"
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
             z.writestr(f"{folder}/mets.xml", mets(identifier, title, mods_el, files))
@@ -219,7 +299,6 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print)
         report.append(
             {**rec, "package": zip_path.name, "files": len(files), "size": size, "md5": md5}
         )
-        m = cfg.get("manifest") or {}
         manifest.append(
             " | ".join(
                 [
@@ -230,10 +309,10 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print)
                     "",
                     zip_path.name,
                     identifier if identifier.lower().startswith("ark:") else "",
-                    local or ("" if identifier.lower().startswith("ark:") else identifier),
-                    _cell(row.get(m.get("creator", ""), "")),
+                    local if identifier.lower().startswith("ark:") else identifier,
+                    _cell(_first(row, sheet, m.get("creator"))),
                     _cell(title),
-                    _cell(row.get(m.get("date", ""), "")),
+                    _cell(_first(row, sheet, m.get("date"))),
                 ]
             )
         )

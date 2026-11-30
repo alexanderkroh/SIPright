@@ -28,6 +28,9 @@ def _value(row: dict, field: str):
         return PurePosixPath(row["path"]).suffix.lower().lstrip(".")
     if field == "size_mb":
         return round(int(row.get("size") or 0) / 1_000_000, 1)
+    if field == "bit_rate_mbps":
+        rate = _number(row.get("bit_rate"))
+        return round(rate / 1_000_000, 2) if rate else ""
     return row.get(field, "")
 
 
@@ -44,6 +47,8 @@ def _check(rule: dict, row: dict) -> tuple[str, str] | None:
         return None
     found = _value(row, rule["field"])
     text = str(found).strip()
+    if rule.get("if_present") and not text:  # e.g. a film with no sound has no audio codec
+        return None
     if "in" in rule:
         allowed = [str(x).lower() for x in rule["in"]]
         if text.lower() not in allowed:
@@ -63,47 +68,84 @@ def _check(rule: dict, row: dict) -> tuple[str, str] | None:
     return None
 
 
+def _name_rules(spec: dict) -> dict:
+    """The spec's naming rules. ``filenames: {pattern: ...}`` (one pattern for every part of a
+    path) still works; ``filenames: {files: ..., folders: ...}`` sets them apart, since
+    a repository's rules for file names can be stricter than for folders."""
+    names = spec.get("filenames") or {}
+    rules = {}
+    for part in ("files", "folders"):
+        rule = names.get(part) or (names if names.get("pattern") else None)
+        if rule and rule.get("pattern"):
+            rules[part] = {**rule, "rx": re.compile(rule["pattern"])}
+    return rules
+
+
+def _issue(row, rule, expected, found, severity, why, kind=None):
+    return {
+        "path": row["path"],
+        "kind": kind or row.get("kind"),
+        "rule": rule,
+        "expected": expected,
+        "found": found,
+        "severity": severity,
+        "why": why,
+    }
+
+
+def _names(row: dict, spec: dict, rules: dict):
+    names = spec.get("filenames") or {}
+    p = PurePosixPath(row["path"])
+    folders = p.parts[:-1]
+    if "folders" in rules:
+        r = rules["folders"]
+        bad = next((f for f in folders if not r["rx"].match(f)), None)
+        if bad:
+            yield _issue(
+                row,
+                "folder name",
+                r["pattern"],
+                bad,
+                r.get("severity", "warning"),
+                r.get("why", "Folder names without spaces, accents or symbols"),
+            )
+    if "files" in rules:
+        r = rules["files"]
+        if not r["rx"].match(p.name):
+            yield _issue(
+                row,
+                "file name",
+                r["pattern"],
+                p.name,
+                r.get("severity", "warning"),
+                r.get("why", "Names without spaces, accents or symbols"),
+            )
+    depth = names.get("max_depth")
+    if depth is not None and len(folders) > depth:
+        yield _issue(
+            row,
+            "folder depth",
+            f"at most {depth} folder{'s' if depth != 1 else ''} deep",
+            "/".join(folders),
+            names.get("depth_severity", "error"),
+            "Folders inside folders slow ingest down",
+        )
+
+
 def issues(rows: list[dict], spec: dict):
     clutter = spec.get("system_files", [])
-    names = spec.get("filenames") or {}
-    pattern = re.compile(names["pattern"]) if names.get("pattern") else None
+    rules = _name_rules(spec)
     for row in rows:
         path = row["path"]
         base = PurePosixPath(path).name
         if any(fnmatch.fnmatch(base, g) for g in clutter):
-            yield {
-                "path": path,
-                "kind": row.get("kind"),
-                "rule": "system file",
-                "expected": "not delivered",
-                "found": base,
-                "severity": "warning",
-                "why": "Operating-system clutter",
-            }
+            yield _issue(
+                row, "system file", "not delivered", base, "warning", "Operating-system clutter"
+            )
             continue
         if row.get("error"):
-            yield {
-                "path": path,
-                "kind": row.get("kind"),
-                "rule": "unreadable",
-                "expected": "",
-                "found": row["error"],
-                "severity": "error",
-                "why": "",
-            }
-        if pattern:
-            for part in PurePosixPath(path).parts:
-                if not pattern.match(part):
-                    yield {
-                        "path": path,
-                        "kind": row.get("kind"),
-                        "rule": "file name",
-                        "expected": names["pattern"],
-                        "found": part,
-                        "severity": names.get("severity", "warning"),
-                        "why": "Names without spaces, accents or symbols",
-                    }
-                    break
+            yield _issue(row, "unreadable", "", row["error"], "error", "")
+        yield from _names(row, spec, rules)
         for kind_name, kind in (spec.get("kinds") or {}).items():
             match = kind.get("match") or {}
             if "kind" in match and row.get("kind") != match["kind"]:
@@ -123,6 +165,37 @@ def issues(rows: list[dict], spec: dict):
                         "why": rule.get("why", ""),
                     }
     yield from _pairs(rows, spec)
+    yield from _object_folders(rows, spec)
+
+
+def _object_folders(rows: list[dict], spec: dict):
+    """A folder named after a multi-page object should hold only that object's numbered files.
+    (Whether each object's folder has its name needs the metadata, to know which names are
+    objects: `match` checks that.)"""
+    rule = (spec.get("filenames") or {}).get("object_folders")
+    if not rule:
+        return
+    seq = re.compile(rule.get("sequence", r"_(\d+)$"))
+    by_folder: dict[str, list[tuple[dict, str]]] = {}
+    for row in rows:
+        p = PurePosixPath(row["path"])
+        m = seq.search(p.stem)
+        if p.parent.name and m and m.start() > 0:
+            by_folder.setdefault(str(p.parent), []).append((row, p.stem[: m.start()].lower()))
+    for folder, members in sorted(by_folder.items()):
+        name = PurePosixPath(folder).name.lower()
+        if name not in {obj for _, obj in members}:
+            continue
+        for r, obj in members:
+            if obj != name:
+                yield _issue(
+                    r,
+                    "object folder",
+                    f"only {name}_* files",
+                    obj,
+                    rule.get("severity", "error"),
+                    "An object's folder holds only that object's files",
+                )
 
 
 def _pairs(rows: list[dict], spec: dict):

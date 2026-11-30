@@ -122,7 +122,9 @@ def siegfried(root: Path) -> dict[str, dict]:
 
 
 def image(path: Path) -> dict:
-    """Width, height, resolution, colour space and profile, bit depth and compression."""
+    """Width, height, resolution, colour space and profile, bit depth and compression, and how
+    many images the file holds: a TIFF with more than one (a pyramid, or a thumbnail saved in
+    it) is one some repositories can't ingest."""
     try:
         from PIL import Image
     except ImportError:
@@ -158,7 +160,12 @@ def image(path: Path) -> dict:
                 bps = im.tag_v2.get(258)
                 if bps:
                     bits = bps[0] if isinstance(bps, tuple) else bps
+            images = getattr(im, "n_frames", 1) or 1
+            if im.format == "TIFF" and 330 in im.tag_v2:  # SubIFDs: reduced-size copies
+                sub = im.tag_v2[330]
+                images += len(sub) if isinstance(sub, (tuple, list)) else 1
             return {
+                "images_in_file": images,
                 "width": im.width,
                 "height": im.height,
                 "dpi": round(float(dpi[0])) if dpi[0] else "",
@@ -232,7 +239,11 @@ def av(path: Path) -> dict:
         None,
     )
     a = next((s for s in streams if s.get("codec_type") == "audio"), None)
-    out = {"duration": round(float(data.get("format", {}).get("duration") or 0), 3) or ""}
+    fmt = data.get("format", {})
+    out = {"duration": round(float(fmt.get("duration") or 0), 3) or ""}
+    rate = (v or {}).get("bit_rate") or fmt.get("bit_rate")  # the video stream's, else overall
+    if rate:
+        out["bit_rate"] = int(rate)
     if v:
         rate = v.get("avg_frame_rate") or v.get("r_frame_rate") or ""
         try:

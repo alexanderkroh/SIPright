@@ -10,10 +10,10 @@ without asking twice.
 
 | Step | What it does | Writes |
 | --- | --- | --- |
-| `inventory` | Every file: path, size, date, SHA-256 (and MD5), format, and the properties a spec cares about (resolution, colour profile, codec, sample rate, Broadcast WAV or not) | `inventory.csv` |
-| `check` | The inventory against a spec, such as [specs/meap-example.yaml](specs/meap-example.yaml): wrong formats, low resolution, missing colour profiles, compressed "preservation" files, missing access copies, clutter, awkward names | `issues.csv` |
+| `inventory` | Every file: path, size, date, SHA-256 (and MD5), format, and the properties a spec cares about (resolution, bit depth, colour profile, pyramid TIFFs, codec, pixel format, sample rate, bit rate, Broadcast WAV or not) | `inventory.csv` |
+| `check` | The inventory against a spec, such as [specs/meap-example.yaml](specs/meap-example.yaml): wrong formats, low resolution, missing colour profiles, compressed "preservation" files, missing access copies, clutter, file and folder names, folders nested too deep | `issues.csv` |
 | `dupes` | Files with identical contents, grouped, with a suggestion of which copy to keep | `duplicates.csv` |
-| `match` | The inventory against a metadata spreadsheet: files no row describes, rows whose file isn't there | `orphans.csv` |
+| `match` | The inventory against a metadata spreadsheet (CSV or Excel): files no row describes, rows whose files aren't there, file counts that don't agree, multi-page objects with missing or badly numbered pages | `orphans.csv` |
 | `apply` | Carries out decisions someone wrote in a CSV (remove, move, rename): a dry run unless you say `--do`; removals go to a quarantine folder; every action logged | a log CSV |
 | `package` | One zip per object, with its files, METS (identifier, MIME types, checksums, order), MODS from the spreadsheet, and checksums, plus a batch manifest for submitting them, in the shape the Merritt repository describes | `packages/` |
 
@@ -36,8 +36,8 @@ FFmpeg's `ffprobe` reads audio and video properties; without it they're left bla
 backlog-kit inventory "/Volumes/Projects/Batch 07" -o batch07/inventory.csv --md5
 backlog-kit check batch07/inventory.csv --spec specs/meap-example.yaml -o batch07/issues.csv
 backlog-kit dupes batch07/inventory.csv -o batch07/duplicates.csv
-backlog-kit match batch07/inventory.csv --metadata "Batch 07 metadata.csv" \
-    --column "File Name" -o batch07/orphans.csv
+backlog-kit match batch07/inventory.csv --metadata "Batch 07 metadata.xlsx" \
+    --map maps/meap-example.yaml -o batch07/orphans.csv
 ```
 
 Then open the CSVs. `check` prints a summary by rule, which is usually where the story is:
@@ -63,24 +63,28 @@ file whose size and date haven't changed.
 ## Packaging for a repository
 
 ```sh
-backlog-kit package "/Volumes/Projects/Batch 07" --metadata "Batch 07 metadata.csv" \
-    --map maps/ucla-example.yaml --inventory batch07/inventory.csv \
+backlog-kit package "/Volumes/Projects/Batch 07" --metadata "Batch 07 metadata.xlsx" \
+    --map maps/meap-example.yaml --inventory batch07/inventory.csv \
     --base-url https://files.example.org/batch07/ -o batch07/packages
 ```
 
 Each metadata row becomes `IDENTIFIER.zip`, holding:
-- the object's files
-- `mets.xml`: the object's ARK (or local id) as OBJID, each file with its MIME type, size and
-  MD5, a structural map in order, and the descriptive metadata as MODS
+- the object's files: the ones its row names, every page of a multi-page object named by
+  object name, and any companion files (a film's preservation file beside its `.mp4`)
+- `mets.xml`: the object's identifier as OBJID, each file with its MIME type, size and MD5, a
+  structural map in order, and the descriptive metadata as MODS
 - `mods.xml`
 - `checksums.sha256`
 
 `batch-manifest.checkm` lists every package with its URL, MD5, size, identifiers and the
 who/what/when the Merritt repository asks for. `packages.csv` reports every row, including
-the ones that couldn't be packaged and why: no identifier, or a file that isn't there.
+the ones that couldn't be packaged and why: no identifier, a file that isn't there, or fewer
+files than the sheet's file count says.
 
-Which column goes where is set in a map ([maps/ucla-example.yaml](maps/ucla-example.yaml)),
-so a different metadata template needs a different map, not different code.
+Which column goes where is set in a map ([maps/meap-example.yaml](maps/meap-example.yaml)),
+so a different metadata template needs a different map, not different code. Column names are
+found whatever their case or spacing, and the header row is found even under a row of
+section labels, as in MEAP's template.
 
 Check two things with your repository before submitting:
 - The batch manifest's profile line follows Merritt's checkm manifest format as CDL publishes
@@ -95,8 +99,9 @@ Check two things with your repository before submitting:
   shared, and is the record of what was found.
 - **Specs and mappings are data.** When the digitization guidelines change, edit the YAML,
   not the code.
-- **Small and standard.** Python and two widely used libraries (PyYAML, Pillow); Siegfried and
-  FFmpeg if you have them.
+- **Small and standard.** Python and two widely used libraries (PyYAML, Pillow); openpyxl to
+  read Excel sheets (`pip install "backlog-kit[excel]"`), and Siegfried and FFmpeg if you
+  have them.
 - **Written for the next person.** Each step has a page in [docs/](docs/) saying what it does,
   what to check, and what can go wrong.
 
@@ -107,16 +112,21 @@ pip install ".[dev]"
 pytest
 ```
 
-The tests build a small, deliberately untidy delivery: good and bad TIFFs, a Broadcast WAV
-and a plain WAV, an uncompressed video with its access copy, a lossless video without one, a
-duplicate, clutter, a name with a space, and a metadata sheet with a row whose file was never
-scanned. Each step is run against it.
+The tests build a small, deliberately untidy batch shaped like a MEAP delivery: good and bad
+TIFFs (one a pyramid), multi-page books with a missing page, unpadded page numbers and a
+misnamed folder, a Broadcast WAV and a plain WAV, an uncompressed video and an FFV1 one with
+their access copies, an FFV1 video in the wrong wrapper with none, a duplicate, clutter, bad
+names, a folder nested too deep, and a metadata sheet laid out like MEAP's template (as CSV
+and as Excel) with a row whose file was never scanned. Each step is run against it.
 
 ## Status
 
-Version 0.1, a working sample. `specs/meap-example.yaml` and `maps/ucla-example.yaml` are
-examples written from public documentation: the Modern Endangered Archives Program's
-digitization guidance and the Merritt repository's guidelines for digital objects. They are
-not official files of either. Check them against the current versions before relying on them.
+Version 0.2, a working sample. `specs/meap-example.yaml` and `maps/meap-example.yaml` are
+examples written from the Modern Endangered Archives Program's guides for grantees (the
+Digital Projects Guide, the print/image, audio and video digitization guides, the Metadata
+Handbook and the Metadata Template) and the Merritt repository's guidelines for digital
+objects. They are not official files of either, and both programs update their guidance:
+check them against the current versions before relying on them. Each file says which
+documents it follows, and notes what it can't check.
 
 MIT licensed.
