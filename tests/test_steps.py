@@ -1,5 +1,6 @@
-"""Each step against the untidy delivery in conftest.py."""
+"""Each step against the untidy batch in conftest.py."""
 
+import hashlib
 import zipfile
 from pathlib import Path
 
@@ -7,9 +8,12 @@ import pytest
 
 from backlog_kit import apply, check, csvio, dupes, inventory, match, package
 from backlog_kit.cli import main
+from backlog_kit.objects import Index, sequence_problems, split_names
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(__file__).parent / "data"
+SPEC = ROOT / "specs/meap-example.yaml"
+MAP = ROOT / "maps/meap-example.yaml"
 quiet = {"log": lambda *_: None}
 
 
@@ -19,82 +23,196 @@ def _inventory(delivery, tmp_path) -> dict[str, dict]:
     return {r["path"]: r for r in csvio.read(out)}
 
 
+def _issues(delivery, tmp_path) -> list[dict]:
+    _inventory(delivery, tmp_path)
+    out = tmp_path / "issues.csv"
+    check.run(tmp_path / "inventory.csv", SPEC, out, **quiet)
+    return csvio.read(out)
+
+
 def test_inventory(delivery, tmp_path, needs_ffmpeg):
     rows = _inventory(delivery, tmp_path)
-    good = rows["batch1/MEAP001_0001.tif"]
+    good = rows["meap1234_ph_0001.tif"]
     assert good["kind"] == "image" and good["dpi"] == "400" and "sRGB" in good["icc_profile"]
     assert good["compression"] in ("raw", "none") and len(good["sha256"]) == 64
-    assert len(good["md5"]) == 32
-    assert rows["batch1/MEAP001_0002.tif"]["dpi"] == "300"
-    assert not rows["batch1/MEAP001_0002.tif"]["icc_profile"]
-    assert rows["audio/MEAP001_tape1.wav"]["bwf"] == "yes"
-    assert rows["audio/MEAP001_tape2.wav"]["bwf"] == "no"
-    assert rows["audio/MEAP001_tape1.wav"]["audio_codec"] == "pcm_s24le"
-    assert rows["video/MEAP001_reel1.mkv"]["video_codec"] == "rawvideo"
-    assert rows["video/MEAP001_reel2.mov"]["video_codec"] == "ffv1"
-    assert rows["video/MEAP001_reel1.mp4"]["kind"] == "video"
-    assert (
-        rows["batch1/MEAP001_0001.tif"]["sha256"]
-        == rows["batch1/Copy of MEAP001_0001.tif"]["sha256"]
-    )
+    assert good["bit_depth"] == "8" and good["color_mode"] == "RGB"
+    assert good["images_in_file"] == "1" and len(good["md5"]) == 32
+    assert rows["meap1234_ph_0005.tif"]["images_in_file"] == "2"  # a pyramid
+    assert rows["Old Scans/meap1234_ph_0002.tif"]["dpi"] == "300"
+    assert not rows["Old Scans/meap1234_ph_0002.tif"]["icc_profile"]
+    a, b = rows["audio/meap1234_tasc_001_a.wav"], rows["audio/meap1234_tasc_001_b.wav"]
+    assert a["bwf"] == "yes" and b["bwf"] == "no"
+    assert a["audio_codec"] == "pcm_s24le" and a["sample_rate"] == "96000"
+    assert a["bit_depth"] == "24"
+    reel = rows["video/meap1234_reel_001.mov"]
+    assert reel["video_codec"] == "v210" and reel["pixel_format"] == "yuv422p10le"
+    assert reel["audio_codec"] == "pcm_s24le" and reel["sample_rate"] == "48000"
+    assert rows["video/meap1234_reel_001.mp4"]["video_codec"] == "h264"
+    assert int(rows["video/meap1234_reel_001.mp4"]["bit_rate"]) > 0
+    assert rows["video/meap1234_reel_003.mkv"]["video_codec"] == "ffv1"
+    assert rows["meap1234_ph_0001.tif"]["sha256"] == rows["Copy of meap1234_ph_0001.tif"]["sha256"]
 
 
 def test_an_unchanged_file_isnt_read_twice(delivery, tmp_path, monkeypatch):
     first = tmp_path / "first.csv"
     inventory.run(delivery, first, **quiet)
-    (delivery / "audio/MEAP001_tape2.wav").write_bytes(b"RIFF changed")  # one file changes
+    (delivery / "audio/meap1234_tasc_001_b.wav").write_bytes(b"RIFF changed")  # one changes
     read = []
     real = inventory.hashes
     monkeypatch.setattr(inventory, "hashes",
                         lambda p, md5: read.append(p.name) or real(p, md5))  # fmt: skip
     lines = []
     inventory.run(delivery, tmp_path / "second.csv", previous=first, log=lines.append)
-    assert read == ["MEAP001_tape2.wav"]
+    assert read == ["meap1234_tasc_001_b.wav"]
     assert any("hashes reused" in line for line in lines)
 
 
 def test_check_against_the_spec(delivery, tmp_path, needs_ffmpeg):
-    _inventory(delivery, tmp_path)
-    out = tmp_path / "issues.csv"
-    check.run(tmp_path / "inventory.csv", ROOT / "specs/meap-example.yaml", out, **quiet)
-    found = {(r["path"], r["rule"], r["severity"]) for r in csvio.read(out)}
+    rows = _issues(delivery, tmp_path)
+    found = {(r["path"], r["rule"], r["severity"]) for r in rows}
     issues = {(p, rule) for p, rule, _ in found}
-    assert ("batch1/MEAP001_0002.tif", "dpi") in issues
-    assert ("batch1/MEAP001_0002.tif", "icc_profile") in issues
-    assert ("batch1/photo.jpg", "extension") in issues
-    assert ("batch1/.DS_Store", "system file") in issues
-    assert ("batch1/Copy of MEAP001_0001.tif", "file name") in issues
-    assert ("audio/MEAP001_tape2.wav", "bwf", "warning") in found
-    assert ("video/MEAP001_reel2.mov", "video_codec") in issues
-    assert ("video/MEAP001_reel2.mov", "access copy") in issues
-    # The good files break nothing serious (only the size guideline, for a tiny test image).
-    good = [r for r in csvio.read(out) if r["path"] == "batch1/MEAP001_0001.tif"]
-    assert [r["rule"] for r in good] == ["size_mb"] and good[0]["severity"] == "warning"
-    for path in ("audio/MEAP001_tape1.wav", "video/MEAP001_reel1.mkv", "video/MEAP001_reel1.mp4"):
-        assert not [r for r in csvio.read(out) if r["path"] == path], path
+    # images
+    assert ("Old Scans/meap1234_ph_0002.tif", "dpi") in issues
+    assert ("Old Scans/meap1234_ph_0002.tif", "icc_profile") in issues
+    assert ("meap1234_ph_0005.tif", "images_in_file", "error") in found
+    assert ("photo.jpg", "extension") in issues
+    assert (".DS_Store", "system file") in issues
+    # names and folders
+    assert ("Copy of meap1234_ph_0001.tif", "file name", "error") in found
+    assert ("MEAP1234_ph_0004.TIF", "file name", "error") in found
+    assert ("Old Scans/meap1234_ph_0002.tif", "folder name", "error") in found
+    assert ("box1/folder2/meap1234_ph_0009.tif", "folder depth", "error") in found
+    assert ("meap1234_bk_002/meap1234_ph_0010.tif", "object folder", "error") in found
+    assert not [r for r in rows if r["rule"] == "folder name" and r["found"] == "pages"]
+    # audio: the plain WAV at 48 kHz gets warnings, not errors
+    assert ("audio/meap1234_tasc_001_b.wav", "bwf", "warning") in found
+    assert ("audio/meap1234_tasc_001_b.wav", "sample_rate", "warning") in found
+    # video: FFV1 only in .mkv, and every preservation file needs its .mp4
+    assert ("video/meap1234_reel_002.mov", "video_codec", "error") in found
+    assert ("video/meap1234_reel_002.mov", "access copy") in issues
+    # The good files break nothing serious (only the size guideline, for tiny test images).
+    for path in ("meap1234_ph_0001.tif", "meap1234_bk_001_001.tif",
+                 "meap1234_bk_002/meap1234_bk_002_1.tif"):  # fmt: skip
+        assert [r["rule"] for r in rows if r["path"] == path] == ["size_mb"], path
+    for path in ("audio/meap1234_tasc_001_a.wav", "video/meap1234_reel_001.mov",
+                 "video/meap1234_reel_001.mp4", "video/meap1234_reel_003.mkv",
+                 "video/meap1234_reel_003.mp4"):  # fmt: skip
+        assert not [r for r in rows if r["path"] == path], path
+
+
+def test_access_copies_over_the_bit_rate_limit(tmp_path):
+    inv = tmp_path / "inv.csv"
+    row = {"path": "meap1234_reel_009.mp4", "kind": "video", "video_codec": "h264",
+           "bit_rate": "25000000"}  # fmt: skip
+    csvio.write(inv, [row], list(row))
+    out = tmp_path / "issues.csv"
+    check.run(inv, SPEC, out, **quiet)
+    rate = [r for r in csvio.read(out) if r["rule"] == "bit_rate_mbps"]
+    assert rate and rate[0]["found"] == "25.0" and rate[0]["severity"] == "error"
+
+
+def test_an_old_style_filenames_rule_still_works(tmp_path):
+    rows = [{"path": "Bad Folder/ok.tif", "kind": "other"}]
+    spec = {"filenames": {"pattern": r"^[A-Za-z0-9._-]+$", "severity": "warning"}}
+    (issue,) = check.issues(rows, spec)
+    assert issue["rule"] in ("file name", "folder name") and issue["found"] == "Bad Folder"
 
 
 def test_duplicates_suggest_the_original(delivery, tmp_path):
     _inventory(delivery, tmp_path)
     out = tmp_path / "duplicates.csv"
-    assert dupes.run(tmp_path / "inventory.csv", out, **quiet) == 1
-    rows = csvio.read(out)
+    assert dupes.run(tmp_path / "inventory.csv", out, **quiet) >= 1
+    rows = [r for r in csvio.read(out) if "ph_0001" in r["path"]]
     assert {r["path"]: r["suggested"] for r in rows} == {
-        "batch1/MEAP001_0001.tif": "keep",
-        "batch1/Copy of MEAP001_0001.tif": "remove",
+        "meap1234_ph_0001.tif": "keep",
+        "Copy of meap1234_ph_0001.tif": "remove",
     }
 
 
-def test_match_finds_orphans_both_ways(delivery, tmp_path, sheet, needs_ffmpeg):
+def test_sheets_are_read_like_the_meap_template(tmp_path):
+    for name in ("sheet.csv", "sheet.xlsx"):
+        from conftest import make_sheet
+
+        path = make_sheet(tmp_path / name)
+        sheet = csvio.read_sheet(path, expect="File Name", sheet="Template" if
+                                 name.endswith("xlsx") else None)  # fmt: skip
+        assert sheet.header_line == 2  # under the row of section labels
+        assert sheet.column("number of files") == "* Number of files"  # found, spaces and all
+        assert sheet.matching("Name.*") == ["Name.author", "Name.role2"]
+        assert len(sheet.rows) == 7  # the "-" placeholder row is left out
+        assert sheet.rows[0]["* Number of files"] == "1" and sheet.lines[0] == 4
+
+
+def test_dates_typed_into_excel_come_back_as_dates(tmp_path):
+    import datetime
+
+    import openpyxl
+
+    path = tmp_path / "dates.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active.append(["File Name", "Standardized Date (YYYY-MM-DD)"])
+    wb.active.append(["a.tif", datetime.datetime(1964, 7, 4)])
+    wb.save(path)
+    row = csvio.read_sheet(path, expect="File Name").rows[0]
+    assert row["Standardized Date (YYYY-MM-DD)"] == "1964-07-04"
+
+
+def test_objects_resolve_by_exact_name_or_object_name():
+    index = Index(
+        [(n, n) for n in ("bk_001_002.tif", "bk_001_001.tif", "bk_0010_001.tif",
+                          "reel_001.mp4", "reel_001.avi", "ph_0001.tif")],
+        companions=["mp4", "avi"],
+    )  # fmt: skip
+    book = index.resolve("BK_001")
+    assert book.complex and book.files == ["bk_001_001.tif", "bk_001_002.tif"]
+    assert index.resolve("ph_0001.tif").files == ["ph_0001.tif"]
+    assert not index.resolve("ph_0001").complex  # a simple object's stem isn't an object name
+    reel = index.resolve("reel_001.mp4")
+    assert reel.files == ["reel_001.mp4"] and reel.companions == ["reel_001.avi"]
+    assert split_names("a.tif | b.tif|-|") == ["a.tif", "b.tif"]
+    assert sequence_problems(["001", "002", "004"]) == ["missing 3"]
+    assert sequence_problems(["1", "2"], leading_zero=True) == [
+        "no leading 0: numbers up to 2 need 2 digits"
+    ]
+    assert sequence_problems(["01", "02"], leading_zero=True) == []
+    assert "used twice" in sequence_problems(["001", "001", "002"])[0]
+    assert "different widths" in sequence_problems(["01", "002"])[0]
+
+
+def test_match_with_the_meap_map(delivery, tmp_path, sheet, needs_ffmpeg):
     _inventory(delivery, tmp_path)
     out = tmp_path / "orphans.csv"
-    counts = match.run(tmp_path / "inventory.csv", sheet, "File Name", out, **quiet)
+    counts = match.run(tmp_path / "inventory.csv", sheet, out=out, map_path=MAP, **quiet)
     rows = csvio.read(out)
-    no_metadata = {r["path"] for r in rows if r["status"] == "no metadata"}
-    assert "batch1/MEAP001_0002.tif" in no_metadata and "video/MEAP001_reel2.mov" in no_metadata
-    assert "batch1/MEAP001_0001.tif" not in no_metadata
-    assert [r["name"] for r in rows if r["status"] == "no file"] == ["meap001_0003.tif"]
-    assert counts["no file"] == 1
+    by = {}
+    for r in rows:
+        by.setdefault(r["status"], []).append(r)
+    no_metadata = {r["path"] for r in by["no metadata"]}
+    assert "Old Scans/meap1234_ph_0002.tif" in no_metadata
+    assert "video/meap1234_reel_002.mov" in no_metadata
+    # Claimed by a row: exact names, every page of a book, and a film's preservation file
+    for path in ("meap1234_ph_0001.tif", "meap1234_bk_001_004.tif",
+                 "pages/meap1234_bk_003_001.tif", "video/meap1234_reel_001.mov"):  # fmt: skip
+        assert path not in no_metadata, path
+    assert [r["name"] for r in by["no file"]] == ["meap1234_ph_0099.tif"]
+    assert [(r["name"], r["detail"]) for r in by["file count"]] == [
+        ("meap1234_bk_001", "the sheet says 4, found 3")
+    ]
+    assert {(r["name"], r["detail"]) for r in by["numbering"]} == {
+        ("meap1234_bk_001", "missing 3"),
+        ("meap1234_bk_002", "no leading 0: numbers up to 2 need 2 digits"),
+    }
+    assert [(r["name"], r["path"]) for r in by["object folder"]] == [("meap1234_bk_003", "pages")]
+    assert counts["file count"] == 1 and counts["no file"] == 1
+
+
+def test_match_with_just_a_column(delivery, tmp_path, sheet, needs_ffmpeg):
+    _inventory(delivery, tmp_path)
+    out = tmp_path / "orphans.csv"
+    match.run(tmp_path / "inventory.csv", sheet, "File Name", out, **quiet)
+    rows = csvio.read(out)
+    assert "meap1234_bk_001_001.tif" not in {r["path"] for r in rows}  # objects still resolve
+    assert not [r for r in rows if r["status"] == "file count"]  # no count column given
     with pytest.raises(SystemExit, match="no column"):
         match.run(tmp_path / "inventory.csv", sheet, "Filename", out, **quiet)
 
@@ -103,18 +221,18 @@ def test_apply_is_careful(delivery, tmp_path):
     _inventory(delivery, tmp_path)
     decisions = tmp_path / "duplicates.csv"
     dupes.run(tmp_path / "inventory.csv", decisions, **quiet)
-    rows = csvio.read(decisions)
+    rows = [r for r in csvio.read(decisions) if "ph_0001" in r["path"]]
     for r in rows:
         r["action"] = r["suggested"]
     csvio.write(decisions, rows, dupes.FIELDS)
-    copy = delivery / "batch1/Copy of MEAP001_0001.tif"
+    copy = delivery / "Copy of meap1234_ph_0001.tif"
 
     result = apply.run(delivery, decisions, tmp_path / "log.csv", **quiet)
     assert result["would do"] == 1 and copy.exists()  # a dry run changes nothing
 
     result = apply.run(delivery, decisions, tmp_path / "log.csv", do=True, **quiet)
     assert result["done"] == 1 and not copy.exists()
-    assert (delivery / "_removed/batch1/Copy of MEAP001_0001.tif").exists()  # quarantined
+    assert (delivery / "_removed/Copy of meap1234_ph_0001.tif").exists()  # quarantined
     log = csvio.read(tmp_path / "log.csv")
     assert log[0]["result"] == "done" and log[0]["target"].startswith("_removed/")
 
@@ -123,34 +241,22 @@ def test_apply_is_careful(delivery, tmp_path):
         r["action"] = "remove"
     csvio.write(decisions, rows, dupes.FIELDS)
     result = apply.run(delivery, decisions, tmp_path / "log2.csv", do=True, **quiet)
-    assert result["done"] == 0 and (delivery / "batch1/MEAP001_0001.tif").exists()
+    assert result["done"] == 0 and (delivery / "meap1234_ph_0001.tif").exists()
     changed = tmp_path / "changed.csv"
     csvio.write(changed, [
-        {"path": "batch1/MEAP001_0002.tif", "action": "remove", "sha256": "0" * 64},
+        {"path": "Old Scans/meap1234_ph_0002.tif", "action": "remove", "sha256": "0" * 64},
         {"path": "../outside.txt", "action": "remove"},
-        {"path": "batch1/photo.jpg", "action": "rename", "target": "MEAP001_0004.jpg"},
+        {"path": "photo.jpg", "action": "rename", "target": "meap1234_ph_0011.jpg"},
     ], ["path", "action", "target", "sha256"])  # fmt: skip
     result = apply.run(delivery, changed, tmp_path / "log3.csv", do=True, **quiet)
     log = {r["path"]: r for r in csvio.read(tmp_path / "log3.csv")}
-    assert "changed since the inventory" in log["batch1/MEAP001_0002.tif"]["detail"]
+    assert "changed since the inventory" in log["Old Scans/meap1234_ph_0002.tif"]["detail"]
     assert "isn't a path inside" in log["../outside.txt"]["detail"]
-    assert (delivery / "batch1/MEAP001_0004.jpg").exists()
+    assert (delivery / "meap1234_ph_0011.jpg").exists()
 
 
-def test_packages(delivery, tmp_path, sheet, needs_ffmpeg):
+def _mets_schema():
     etree = pytest.importorskip("lxml.etree")
-    out = tmp_path / "packages"
-    result = package.run(delivery, sheet, ROOT / "maps/ucla-example.yaml", out,
-                         base_url="https://files.example.org/meap/", **quiet)  # fmt: skip
-    assert result == {"made": 3, "problems": 1}
-    report = {r["local_id"]: r for r in csvio.read(out / "packages.csv")}
-    assert report["MEAP001_0003"]["problem"] == "MEAP001_0003.tif isn't in the folder"
-
-    z = zipfile.ZipFile(out / "ark-13030-m5x00001.zip")
-    assert sorted(z.namelist()) == [
-        "ark-13030-m5x00001/MEAP001_0001.tif", "ark-13030-m5x00001/checksums.sha256",
-        "ark-13030-m5x00001/mets.xml", "ark-13030-m5x00001/mods.xml",
-    ]  # fmt: skip
     text = (
         (DATA / "mets.xsd")
         .read_text()
@@ -158,52 +264,108 @@ def test_packages(delivery, tmp_path, sheet, needs_ffmpeg):
             "http://www.loc.gov/standards/xlink/xlink.xsd", (DATA / "xlink.xsd").resolve().as_uri()
         )
     )
-    schema = etree.XMLSchema(etree.fromstring(text.encode(), base_url=str(DATA / "mets.xsd")))
-    doc = etree.fromstring(z.read("ark-13030-m5x00001/mets.xml"))
-    assert schema.validate(doc), schema.error_log
+    return etree, etree.XMLSchema(etree.fromstring(text.encode(), base_url=str(DATA / "mets.xsd")))
+
+
+@pytest.mark.parametrize("sheet_name", ["metadata.csv", "metadata.xlsx"])
+def test_packages(delivery, tmp_path, sheet_name, needs_ffmpeg):
+    from conftest import make_sheet
+
+    etree, schema = _mets_schema()
+    sheet = make_sheet(tmp_path / sheet_name)
+    out = tmp_path / "packages"
+    result = package.run(delivery, sheet, MAP, out, base_url="https://files.example.org/meap/",
+                         **quiet)  # fmt: skip
+    assert result == {"made": 5, "problems": 2}
+    report = {r["object_id"]: r for r in csvio.read(out / "packages.csv")}
+    assert report["meap1234_bk_001"]["problem"] == "the sheet says 4 files, found 3"
+    assert report["meap1234_ph_0099"]["problem"] == "meap1234_ph_0099.tif isn't in the folder"
+    assert report["meap1234_bk_003"]["files"] == "2"  # the misnamed folder is a match issue
+
     ns = {"m": "http://www.loc.gov/METS/", "mods": "http://www.loc.gov/mods/v3"}
-    assert doc.get("OBJID") == "ark:/13030/m5x00001"
+    z = zipfile.ZipFile(out / "meap1234_ph_0001.zip")
+    assert sorted(z.namelist()) == [
+        "meap1234_ph_0001/checksums.sha256", "meap1234_ph_0001/meap1234_ph_0001.tif",
+        "meap1234_ph_0001/mets.xml", "meap1234_ph_0001/mods.xml",
+    ]  # fmt: skip
+    doc = etree.fromstring(z.read("meap1234_ph_0001/mets.xml"))
+    assert schema.validate(doc), schema.error_log
+    assert doc.get("OBJID") == "meap1234_ph_0001"  # the object's name, without .tif
     (f,) = doc.findall(".//m:file", ns)
-    import hashlib
-
-    data = z.read("ark-13030-m5x00001/MEAP001_0001.tif")
+    data = z.read("meap1234_ph_0001/meap1234_ph_0001.tif")
     assert f.get("CHECKSUM") == hashlib.md5(data).hexdigest() and f.get("MIMETYPE") == "image/tiff"
-    assert f.find("m:FLocat", ns).get("{http://www.w3.org/1999/xlink}href") == "MEAP001_0001.tif"
-    mods = doc.find(".//mods:mods", ns)
-    assert mods.findtext("mods:titleInfo/mods:title", namespaces=ns) == "Market day in the old town"
-    assert [t.text for t in mods.findall("mods:subject/mods:topic", ns)] == [
-        "Markets",
-        "Street life",
-    ]
-    assert mods.find("mods:name/mods:role/mods:roleTerm", ns).text == "creator"
-    assert mods.find("mods:accessCondition", ns).get("type") == "use and reproduction"
-    assert (
-        hashlib.sha256(data).hexdigest() in z.read("ark-13030-m5x00001/checksums.sha256").decode()
-    )
+    assert hashlib.sha256(data).hexdigest() in z.read("meap1234_ph_0001/checksums.sha256").decode()
 
-    film = zipfile.ZipFile(out / "MEAP001_reel1.zip")
-    doc = etree.fromstring(film.read("MEAP001_reel1/mets.xml"))
-    assert doc.get("OBJID") == "MEAP001_reel1"  # no ARK: the local identifier
+    mods = doc.find(".//mods:mods", ns)
+
+    def text(path):
+        return [e.text for e in mods.findall(path, ns)]
+
+    assert text("mods:titleInfo/mods:title") == ["Marché du samedi", "Saturday market"]
+    assert mods.findall("mods:titleInfo", ns)[1].get("type") == "translated"
+    assert text("mods:name/mods:namePart") == ["Studio Lumière"]  # Name.role2 is a placeholder
+    assert text("mods:name/mods:role/mods:roleTerm") == ["author"]
+    assert len(mods.findall("mods:originInfo", ns)) == 1  # merged
+    (key,) = mods.findall("mods:originInfo/mods:dateCreated[@keyDate='yes']", ns)
+    assert key.text == "1964-07-04" and key.get("encoding") == "w3cdtf"
+    term = mods.find("mods:language/mods:languageTerm", ns)
+    assert term.text == "fre" and term.get("type") == "code"
+    assert text("mods:typeOfResource") == ["still image"]
+    assert text("mods:subject/mods:topic") == ["Markets", "Street life"]
+    assert text("mods:location/mods:physicalLocation") == ["Archive of the Coast"]
+    assert [e.get("displayLabel") for e in mods.findall("mods:accessCondition", ns)] == [
+        "Copyright status", "Publication status", "Services contact",
+    ]  # fmt: skip
+
+    book = zipfile.ZipFile(out / "meap1234_bk_002.zip")
+    doc = etree.fromstring(book.read("meap1234_bk_002/mets.xml"))
+    assert schema.validate(doc), schema.error_log
+    # In page order, and without the photo filed in the same folder:
     assert [d.get("LABEL") for d in doc.findall(".//m:structMap//m:div[@TYPE='File']", ns)] == [
-        "MEAP001_reel1.mkv", "MEAP001_reel1.mp4",
+        "meap1234_bk_002_1.tif", "meap1234_bk_002_2.tif",
+    ]  # fmt: skip
+    tape = etree.fromstring(
+        zipfile.ZipFile(out / "meap1234_tasc_001_a.zip").read("meap1234_tasc_001_a/mods.xml")
+    )
+    assert [t.text for t in tape.findall("mods:language/mods:languageTerm", ns)] == ["wol", "fre"]
+
+    film = zipfile.ZipFile(out / "meap1234_reel_001.zip")
+    doc = etree.fromstring(film.read("meap1234_reel_001/mets.xml"))
+    # Its row names the .mp4; the preservation file comes with it:
+    assert [d.get("LABEL") for d in doc.findall(".//m:structMap//m:div[@TYPE='File']", ns)] == [
+        "meap1234_reel_001.mp4", "meap1234_reel_001.mov",
     ]  # fmt: skip
 
     lines = (out / "batch-manifest.checkm").read_text().splitlines()
     assert lines[0] == "#%checkm_0.7" and lines[-1] == "#%eof"
-    row = next(x for x in lines if "m5x00001" in x).split(" | ")
-    assert row[0] == "https://files.example.org/meap/ark-13030-m5x00001.zip"
-    assert row[1] == "md5" and row[6] == "ark:/13030/m5x00001" and row[7] == "MEAP001_0001"
-    assert row[8:] == ["Studio Lumière", "Market day in the old town", "1964"]
+    row = next(x for x in lines if "meap1234_ph_0001.zip" in x).split(" | ")
+    assert row[0] == "https://files.example.org/meap/meap1234_ph_0001.zip"
+    assert row[1] == "md5" and row[6] == "" and row[7] == "meap1234_ph_0001"
+    assert row[8:] == ["Studio Lumière", "Marché du samedi", "1964-07-04"]
+    book_row = next(x for x in lines if "meap1234_bk_002.zip" in x).split(" | ")
+    assert book_row[10] == "1961"
 
 
-def test_the_command_line(delivery, tmp_path, capsys):
+def test_a_strict_map_refuses_gaps(delivery, tmp_path, sheet, needs_ffmpeg):
+    strict = tmp_path / "strict.yaml"
+    strict.write_text(MAP.read_text().replace("strict: false", "strict: true"))
+    out = tmp_path / "packages"
+    package.run(delivery, sheet, strict, out, **quiet)
+    report = {r["object_id"]: r for r in csvio.read(out / "packages.csv")}
+    assert report["meap1234_bk_002"]["problem"].startswith("meap1234_bk_002: no leading 0")
+
+
+def test_the_command_line(delivery, tmp_path, sheet, capsys):
     inv = tmp_path / "inv.csv"
     assert main(["inventory", str(delivery), "-o", str(inv), "--no-hash"]) == 0
     assert inv.exists()
-    code = main(["check", str(inv), "--spec", str(ROOT / "specs/meap-example.yaml"),
-                 "-o", str(tmp_path / "issues.csv")])  # fmt: skip
+    code = main(["check", str(inv), "--spec", str(SPEC), "-o", str(tmp_path / "issues.csv")])
     assert code == 1  # errors found: a nonzero exit, for scripts that run it
     assert "with errors" in capsys.readouterr().out
+    assert main(["match", str(inv), "--metadata", str(sheet), "--map", str(MAP),
+                 "-o", str(tmp_path / "orphans.csv")]) == 0  # fmt: skip
+    assert "wrong file count" in capsys.readouterr().out
+    assert main(["match", str(inv), "--metadata", str(sheet)]) == 2  # neither --column nor --map
 
 
 def test_without_siegfried_formats_come_from_signatures(delivery, tmp_path, monkeypatch,
@@ -212,12 +374,12 @@ def test_without_siegfried_formats_come_from_signatures(delivery, tmp_path, monk
 
     monkeypatch.setattr(probe, "siegfried", lambda root: {})
     rows = _inventory(delivery, tmp_path)
-    assert rows["batch1/MEAP001_0001.tif"]["format_name"] == "TIFF"
-    assert rows["audio/MEAP001_tape1.wav"]["format_name"] == "WAVE"
-    assert rows["video/MEAP001_reel1.mkv"]["format_name"] == "Matroska"
-    assert rows["video/MEAP001_reel1.mp4"]["format_name"] == "MPEG-4"
-    assert rows["video/MEAP001_reel2.mov"]["format_name"] == "QuickTime"
-    assert rows["batch1/photo.jpg"]["mime"] == "image/jpeg"
+    assert rows["meap1234_ph_0001.tif"]["format_name"] == "TIFF"
+    assert rows["audio/meap1234_tasc_001_a.wav"]["format_name"] == "WAVE"
+    assert rows["video/meap1234_reel_003.mkv"]["format_name"] == "Matroska"
+    assert rows["video/meap1234_reel_001.mp4"]["format_name"] == "MPEG-4"
+    assert rows["video/meap1234_reel_001.mov"]["format_name"] == "QuickTime"
+    assert rows["photo.jpg"]["mime"] == "image/jpeg"
     assert all(r["basis"] in ("signature", "extension only", "") for r in rows.values())
 
 

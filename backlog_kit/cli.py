@@ -4,9 +4,9 @@ step can be checked, and corrected by hand, before the next.
     backlog-kit inventory FOLDER -o inventory.csv [--previous old.csv] [--md5]
     backlog-kit check inventory.csv --spec specs/meap-example.yaml -o issues.csv
     backlog-kit dupes inventory.csv -o duplicates.csv
-    backlog-kit match inventory.csv --metadata sheet.csv --column "File Name" -o orphans.csv
+    backlog-kit match inventory.csv --metadata sheet.xlsx --map maps/meap-example.yaml
     backlog-kit apply FOLDER duplicates.csv [--do] [--delete]
-    backlog-kit package FOLDER --metadata sheet.csv --map maps/ucla-example.yaml -o packages/
+    backlog-kit package FOLDER --metadata sheet.xlsx --map maps/meap-example.yaml -o packages/
 """
 
 import argparse
@@ -48,7 +48,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("match", help="an inventory against a metadata spreadsheet")
     p.add_argument("inventory", type=Path)
     p.add_argument("--metadata", type=Path, required=True)
-    p.add_argument("--column", required=True, help="the column naming each row's file(s)")
+    p.add_argument("--column", help="the column naming each row's file(s)")
+    p.add_argument(
+        "--map", type=Path, help="a column map: the file column, file count and object naming"
+    )
     p.add_argument("--ignore-extension", action="store_true")
     p.add_argument("--kind", action="append", help="only these kinds (image, audio, video...)")
     p.add_argument("-o", "--out", type=Path, default=Path("orphans.csv"))
@@ -101,7 +104,11 @@ def _run(a) -> int:
     elif a.command == "match":
         from backlog_kit import match
 
-        match.run(a.inventory, a.metadata, a.column, a.out, a.ignore_extension, a.kind)
+        if not (a.column or a.map):
+            raise ValueError("match needs --column or --map")
+        match.run(
+            a.inventory, a.metadata, a.column, a.out, a.ignore_extension, a.kind, map_path=a.map
+        )
     elif a.command == "apply":
         from backlog_kit import apply
 

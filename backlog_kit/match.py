@@ -1,82 +1,185 @@
 """match: an inventory against a metadata spreadsheet, both ways round.
 
-Writes orphans.csv with two kinds of row: files on disk that no metadata row names ("no
-metadata"), and metadata rows naming a file that isn't there ("no file"). Files are matched
-by name, ignoring folders and, with --ignore-extension, extensions (a sheet that lists
-"MEAP123_0001" for both MEAP123_0001.tif and its .jpg).
+Writes orphans.csv: files on disk that no metadata row accounts for ("no metadata"), rows
+whose files aren't there ("no file"), names used by more than one file ("same name twice"),
+rows whose file count doesn't agree with the sheet's ("file count"), multi-page objects whose
+page numbers have gaps, repeats or no leading zero ("numbering"), and multi-page objects kept
+in a folder of their own that isn't named for them ("object folder").
+
+Give it the sheet's file column (--column), or a column map (--map) that says which column
+names the files, which gives the number of files, and how objects are named; see
+objects.py for the ways a row can name its files.
 """
 
 from pathlib import PurePosixPath
 
+import yaml
+
 from backlog_kit import csvio
+from backlog_kit.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
 
 FIELDS = ["status", "name", "path", "row", "detail"]
 
 
-def _key(name: str, ignore_ext: bool) -> str:
-    p = PurePosixPath(name.strip().replace("\\", "/"))
-    return (p.stem if ignore_ext else p.name).lower()
+def settings(map_path=None, column=None) -> dict:
+    """The parts of a column map that matching needs, or just a column."""
+    cfg = {}
+    if map_path:
+        with open(map_path, encoding="utf-8") as fh:
+            cfg = yaml.safe_load(fh) or {}
+    if column:
+        cfg["files"] = column
+    if not cfg.get("files"):
+        raise SystemExit("say which column names the files: --column, or `files:` in the map")
+    return cfg
 
 
-def run(inventory, metadata, column, out, ignore_extension=False, kinds=None, log=print):
+def _count(value: str):
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def run(
+    inventory,
+    metadata,
+    column=None,
+    out="orphans.csv",
+    ignore_extension=False,
+    kinds=None,
+    map_path=None,
+    log=print,
+):
+    cfg = settings(map_path, column)
     files = [r for r in csvio.read(inventory) if not kinds or r.get("kind") in kinds]
-    sheet = csvio.read(metadata)
-    if sheet and column not in sheet[0]:
-        raise SystemExit(f"the metadata has no column {column!r}; it has: {', '.join(sheet[0])}")
-    named: dict[str, int] = {}
-    for i, row in enumerate(sheet, start=2):  # row 1 is the header
-        for name in (row.get(column) or "").split("|"):  # several files: name|name
-            if name.strip():
-                named.setdefault(_key(name, ignore_extension), i)
-    on_disk: dict[str, list[str]] = {}
+    sheet = csvio.read_sheet(
+        metadata, expect=cfg["files"], header_row=cfg.get("header_row"), sheet=cfg.get("sheet")
+    )
+    files_col = sheet.require(cfg["files"])
+    count_col = sheet.require(cfg["count"]) if cfg.get("count") else None
+    seq_cfg = cfg.get("sequence") or {}
+    leading_zero = bool(seq_cfg.get("leading_zero"))
+
+    def key(path: str) -> str:
+        p = PurePosixPath(path.replace("\\", "/"))
+        return p.stem if ignore_extension else p.name
+
+    index = Index(
+        ((key(r["path"]), r) for r in files),
+        sequence=seq_cfg.get("pattern", DEFAULT_SEQUENCE),
+        companions=cfg.get("companions"),
+    )
+    in_folder: dict[str, int] = {}
     for r in files:
-        on_disk.setdefault(_key(r["path"], ignore_extension), []).append(r["path"])
-    rows = []
-    for key, paths in sorted(on_disk.items()):
-        if key not in named:
-            rows += [
-                {
-                    "status": "no metadata",
-                    "name": PurePosixPath(p).name,
-                    "path": p,
-                    "detail": "on disk, but no metadata row names it",
-                }
-                for p in paths
-            ]
-        elif len(paths) > 1 and not ignore_extension:
-            rows += [
-                {
-                    "status": "same name twice",
-                    "name": PurePosixPath(p).name,
-                    "path": p,
-                    "row": named[key],
-                    "detail": f"{len(paths)} files share this name",
-                }
-                for p in paths
-            ]
-    for key, line in sorted(named.items(), key=lambda kv: kv[1]):
-        if key not in on_disk:
-            rows.append(
-                {
-                    "status": "no file",
-                    "name": key,
-                    "row": line,
-                    "detail": f"named in row {line} of the metadata, not found on disk",
-                }
-            )
+        in_folder[str(PurePosixPath(r["path"]).parent)] = (
+            in_folder.get(str(PurePosixPath(r["path"]).parent), 0) + 1
+        )
+    claimed: dict[str, int] = {}  # inventory path -> first sheet row naming it
+    rows, names = [], 0
+    for line, row in zip(sheet.lines, sheet.rows, strict=True):
+        found_here = []
+        for name in split_names(row.get(files_col)):
+            names += 1
+            hit = index.resolve(key(name) if ignore_extension else name)
+            if not hit.files:
+                rows.append(
+                    {
+                        "status": "no file",
+                        "name": name,
+                        "row": line,
+                        "detail": f"named in row {line} of the metadata, not found on disk",
+                    }
+                )
+                continue
+            if not hit.complex and len(hit.files) > 1 and not ignore_extension:
+                rows += [
+                    {
+                        "status": "same name twice",
+                        "name": PurePosixPath(r["path"]).name,
+                        "path": r["path"],
+                        "row": line,
+                        "detail": f"{len(hit.files)} files share this name",
+                    }
+                    for r in hit.files
+                ]
+            if hit.complex:
+                folders = {str(PurePosixPath(r["path"]).parent) for r in hit.files}
+                (folder,) = folders if len(folders) == 1 else ("",)
+                fname = PurePosixPath(folder).name
+                if (
+                    fname
+                    and fname.lower() != name.lower()
+                    and in_folder.get(folder, 0) == len(hit.files)
+                ):  # a folder of this object's files alone, under another name
+                    rows.append(
+                        {
+                            "status": "object folder",
+                            "name": name,
+                            "path": folder,
+                            "row": line,
+                            "detail": f"the object's folder is called {fname}, not {name}",
+                        }
+                    )
+                for problem in sequence_problems(hit.sequences, leading_zero):
+                    rows.append(
+                        {"status": "numbering", "name": name, "row": line, "detail": problem}
+                    )
+            found_here += hit.files
+            for r in hit.files + hit.companions:
+                claimed.setdefault(r["path"], line)
+        if count_col:
+            want = _count(row.get(count_col))
+            if want is None:
+                rows.append(
+                    {
+                        "status": "file count",
+                        "name": row.get(files_col),
+                        "row": line,
+                        "detail": f"{count_col.strip()} is {row.get(count_col)!r}, not a number",
+                    }
+                )
+            elif found_here and want != len(found_here):
+                rows.append(
+                    {
+                        "status": "file count",
+                        "name": row.get(files_col),
+                        "row": line,
+                        "detail": f"the sheet says {want}, found {len(found_here)}",
+                    }
+                )
+    orphans = [r for r in files if r["path"] not in claimed]
+    rows = [
+        {
+            "status": "no metadata",
+            "name": PurePosixPath(r["path"]).name,
+            "path": r["path"],
+            "detail": "on disk, but no metadata row names it",
+        }
+        for r in sorted(orphans, key=lambda r: r["path"])
+    ] + rows
     csvio.write(out, rows, FIELDS)
-    counts = {
-        s: sum(1 for r in rows if r["status"] == s)
-        for s in ("no metadata", "no file", "same name twice")
-    }
+    statuses = (
+        "no metadata",
+        "no file",
+        "same name twice",
+        "file count",
+        "numbering",
+        "object folder",
+    )
+    counts = {s: sum(1 for r in rows if r["status"] == s) for s in statuses}
 
     def n(count: int, one: str, many: str) -> str:
         return f"{count:,} {one if count == 1 else many}"
 
     log(
-        f"{n(len(files), 'file', 'files')}, {n(len(named), 'name', 'names')} in the metadata: "
+        f"{n(len(files), 'file', 'files')}, {n(len(sheet.rows), 'row', 'rows')} of metadata "
+        f"naming {n(names, 'object or file', 'objects or files')}: "
         f"{n(counts['no metadata'], 'file', 'files')} without metadata, "
-        f"{n(counts['no file'], 'row', 'rows')} without a file, "
-        f"{n(counts['same name twice'], 'name', 'names')} used twice"
+        f"{n(counts['no file'], 'name', 'names')} without a file, "
+        f"{n(counts['same name twice'], 'file', 'files')} sharing a name, "
+        f"{n(counts['file count'], 'row', 'rows')} with the wrong file count, "
+        f"{n(counts['numbering'], 'numbering problem', 'numbering problems')}, "
+        f"{n(counts['object folder'], 'misnamed object folder', 'misnamed object folders')}"
     )
     return counts

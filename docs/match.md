@@ -4,20 +4,41 @@
 writes `orphans.csv`. Nothing is changed.
 
 ```sh
+backlog-kit match inventory.csv --metadata sheet.xlsx --map maps/meap-example.yaml -o orphans.csv
 backlog-kit match inventory.csv --metadata sheet.csv --column "File Name" -o orphans.csv \
     [--ignore-extension] [--kind image --kind audio]
 ```
 
 | `status` | Means |
 | --- | --- |
-| `no metadata` | A file on disk that no row names: undescribed, misnamed, or extra |
-| `no file` | A row naming a file that isn't there: missing, misnamed, or never made |
+| `no metadata` | A file on disk that no row accounts for: undescribed, misnamed, or extra |
+| `no file` | A name in the sheet with no file: missing, misnamed, or never made |
 | `same name twice` | Two files in different folders share a name, so a row can't say which it means |
+| `file count` | The sheet's number of files for an object doesn't agree with what's on disk |
+| `numbering` | A multi-page object's page numbers have a gap, a repeat, mixed widths, or (if the map asks) no leading zero |
+| `object folder` | A multi-page object has a folder to itself, but the folder isn't named for it |
+
+**How a row names its files.** A cell can hold:
+- an exact file name (`meap1234_ph_0001.tif`), for a simple object;
+- several names separated by `|`;
+- an object name with no extension (`meap1234_bk_044`), standing for every file named after
+  it with a sequence number (`meap1234_bk_044_0001.tif`, `_0002.tif` ...), for a multi-page
+  object, as the MEAP template asks.
+
+Files are matched by name, ignoring folders and case. A lone `-` (a template's placeholder)
+counts as empty.
+
+**`--map` or `--column`.** A column map ([example](../maps/meap-example.yaml)) gives the file
+column, the file-count column (`count`), companion extensions (`companions`: a row naming
+`reel.mp4` also accounts for `reel.avi`), and the page-number rules (`sequence`). With just
+`--column`, objects still resolve, but there's no count to compare.
 
 **Things to know.**
-- Files are matched by name, ignoring folders and case. A cell can name several files,
-  separated by `|`.
+- The sheet can be CSV or Excel (`.xlsx`, with openpyxl installed; `sheet:` in the map names
+  the tab). The header row is found by looking for the file column, so a row of section
+  labels above it (as in MEAP's template) is fine; `header_row:` in the map says exactly.
+- Column names are compared without regard to case, spacing or a `*` marking them required.
 - `--ignore-extension` matches `MEAP001_0001` to `MEAP001_0001.tif`, for sheets that name
-  objects, not files.
+  every file without its extension.
 - `--kind` limits the comparison, for example to images when the sheet only describes images.
-- Row numbers count the header as row 1, as a spreadsheet shows them.
+- Row numbers are the spreadsheet's own, so they match what you see when you open it.

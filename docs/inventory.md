@@ -17,8 +17,8 @@ backlog-kit inventory FOLDER -o inventory.csv [--md5] [--previous old-inventory.
 | `kind` | image, audio, video, document or other |
 | `format_id`, `format_name`, `format_version`, `mime` | The format: a PRONOM id from Siegfried, or the name recognised from the file's first bytes |
 | `basis`, `warning` | How the format was recognised, and Siegfried's warnings |
-| Image columns | `width`, `height`, `dpi`, `color_mode`, `icc_profile`, `bit_depth`, `compression` |
-| Audio and video columns | `duration`, `video_codec`, `frame_rate`, `pixel_format`, `audio_codec`, `sample_rate`, `channels`, `bit_depth`, and `bwf` (whether a WAV has a Broadcast WAV `bext` chunk) |
+| Image columns | `width`, `height`, `dpi`, `color_mode`, `icc_profile`, `bit_depth`, `compression`, and `images_in_file` (more than 1 is a pyramid TIFF, or one with a thumbnail saved in it) |
+| Audio and video columns | `duration`, `bit_rate` (bits a second: the video stream's, or the whole file's), `video_codec`, `frame_rate`, `pixel_format`, `audio_codec`, `sample_rate`, `channels`, `bit_depth` (of the sound), and `bwf` (whether a WAV has a Broadcast WAV `bext` chunk) |
 | `error` | Anything that couldn't be read |
 
 **Things to know.**

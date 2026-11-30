@@ -1,49 +1,110 @@
-# An example spec, written from the Modern Endangered Archives Program's public digitization
-# guidance for grantees (Cohort 8 webinar, January 2026). It is not an official MEAP file:
-# check it against the current guides, and edit it, before relying on it.
+# An example spec, written from the Modern Endangered Archives Program's guides for grantees:
+#   - MEAP Digital Projects Guide (updated June 11, 2025): file naming, batches, objects
+#   - Guide to Planning a Print/Image Digitization Project: image deliverables
+#   - Audio Digitization MEAP Resources: audio target formats
+#   - Video Digitization MEAP Resources, with MEAP's preservation update of 2026-07-06 (FFV1)
+#   - MEAP Metadata Handbook (2024) and Metadata Template: file names in the metadata
+# It is not an official MEAP file, and MEAP updates its guides: check it against the current
+# ones before relying on it. Where a guide *requires* something, the rule is an "error"; where
+# it *recommends*, a "warning". Values are compared without regard to case.
 #
-# Each kind of file is recognised by `match`, then checked against `require`. Every rule has a
-# severity: "error" (doesn't meet the spec) or "warning" (worth a look). Values are compared
-# without regard to case.
+# Inventory one batch folder at a time: folder depth is counted from the folder inventoried.
 name: MEAP digitization specifications (example)
-source: https://static.library.ucla.edu/craftassetsprod/MEAP/MEAP-documents/Cohort-8_MEAP-Detailed-Webinar_Digitization-Jan-2026.pdf
+source: https://docs.google.com/document/d/1sXAS2HGdccrqqNnQ-r6ZMp5_ipYVm6aO4RG9AqcN2Nw
 
 # Clutter that should never be delivered.
 system_files: [".DS_Store", "Thumbs.db", "desktop.ini", "._*", "~$*", "*.tmp"]
 
-# File and folder names: letters, digits, hyphens, underscores and one dot before the
-# extension; no spaces or accents, which break scripts and some storage systems.
 filenames:
-  pattern: '^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9]+)?$'
-  severity: warning
+  # Lowercase letters, numbers and underscores, parts separated by underscores, and a
+  # lowercase extension. No spaces, hyphens or other symbols; a "(1)" or "copy" left by a
+  # duplicate upload stops processing.
+  files:
+    pattern: '^[a-z0-9]+(_[a-z0-9]+)*\.[a-z0-9]+$'
+    severity: error
+    why: "Lowercase letters, numbers and underscores, and a lowercase extension"
+  # MEAP's own examples name batch folders with capitals (meap1234_Batch01), so folders may
+  # have them; no spaces or symbols, though.
+  folders:
+    pattern: '^[A-Za-z0-9]+(_[A-Za-z0-9.]+)*$'
+    severity: error
+    why: "Folder names without spaces or symbols"
+  # A batch folder holds files, or at most one level of sub-folders (one per object).
+  max_depth: 1
+  # A sub-folder for a multi-page object has exactly the object's name, the file name up to
+  # the page number (meap1234_bk_044/meap1234_bk_044_0001.tif), and holds only its files.
+  # This flags files in another object's folder; `match` checks folders are named right.
+  object_folders:
+    sequence: '_(\d+)$'
+    severity: error
 
 kinds:
   image:
     match: {kind: image}
     require:
-      - {field: extension, in: [tif, tiff], severity: error, why: "Images are delivered as TIFF"}
+      - {field: extension, in: [tif, tiff], severity: error, why: "Uncompressed TIFF"}
       - {field: compression, in: [none, raw, "tiff_raw"], severity: error, why: "Uncompressed TIFF"}
+      - {field: images_in_file, max: 1, severity: error, when_extension: [tif, tiff],
+         why: "No pyramid TIFFs: one image per file, no thumbnail saved in it"}
       - {field: dpi, min: 400, max: 600, severity: error, why: "400 to 600 dpi"}
-      - {field: icc_profile, contains: sRGB, severity: error, why: "sRGB colour profile"}
-      - {field: size_mb, min: 5, max: 50, severity: warning, why: "Usually 5 to 50 MB an image"}
+      - {field: bit_depth, in: [8], severity: error, why: "8 bits per channel (24-bit colour)"}
+      - {field: color_mode, in: [RGB], severity: error, why: "RGB colour (24 bits in all)"}
+      - {field: icc_profile, contains: sRGB, severity: error, why: "sRGB colour space"}
+      - {field: size_mb, min: 5, max: 50, severity: warning,
+         why: "Usually 5 to 50 MB an image, depending on the original's size"}
+    # Not checked: highlights no brighter than 250-250-250 and shadows no darker than 5-5-5
+    # (read them from the histogram).
 
   audio:
     match: {kind: audio}
     require:
       - {field: extension, in: [wav, bwf], severity: error, why: "Broadcast WAV"}
-      - {field: bwf, in: ["yes"], severity: warning, why: "A Broadcast WAV carries a bext chunk"}
-      - {field: audio_codec, in: [pcm_s16le, pcm_s24le, pcm_s32le, pcm_f32le], severity: error,
+      - {field: audio_codec, in: [pcm_s16le, pcm_s24le, pcm_s32le], severity: error,
          why: "Uncompressed PCM"}
+      - {field: bwf, in: ["yes"], severity: warning, why: "A Broadcast WAV carries a bext chunk"}
+      # 96 kHz/24-bit is recommended for the preservation master; a 44.1 kHz/16-bit file may
+      # stand in for it where storage is short. Below that doesn't meet the guidance.
+      - {field: sample_rate, min: 44100, severity: error, why: "At least 44.1 kHz"}
+      - {field: bit_depth, min: 16, severity: error, why: "At least 16-bit"}
+      - {field: sample_rate, in: [96000], severity: warning,
+         why: "96 kHz recommended for the preservation master"}
+      - {field: bit_depth, in: [24], severity: warning,
+         why: "24-bit recommended for the preservation master"}
+    # MP3 access copies are no longer required (Digital Projects Guide, 2025), though the
+    # older audio guide still lists one.
 
   video:
     match: {kind: video}
-    # A preservation file and an access file of the same name, side by side.
+    # A preservation file and an .mp4 access file with the same name, side by side; one row of
+    # metadata covers both.
     pairs:
       preservation: [mov, avi, mkv]
-      access: [mp4, m4v]
+      access: [mp4]
       severity: error
     require:
-      - {field: extension, in: [mov, avi, mkv, mp4, m4v], severity: error,
+      - {field: extension, in: [mov, avi, mkv, mp4], severity: error,
          why: "Preservation .mov/.avi/.mkv, access .mp4"}
-      - {field: video_codec, in: [v210, rawvideo, r210, uyvy422, yuv4], severity: error,
-         when_extension: [mov, avi, mkv], why: "The preservation file is uncompressed"}
+      # Preservation: uncompressed; since 2026-07-06, FFV1 in .mkv is accepted too. (FFV1
+      # should be version 3; the version isn't read here.)
+      - {field: video_codec, in: [v210, rawvideo, r210, v410, uyvy422, yuv4], severity: error,
+         when_extension: [mov, avi], why: "An uncompressed preservation file (or FFV1 in .mkv)"}
+      - {field: video_codec, in: [v210, rawvideo, r210, v410, uyvy422, yuv4, ffv1],
+         severity: error, when_extension: [mkv],
+         why: "An uncompressed or FFV1 preservation file"}
+      - {field: pixel_format, in: [yuv422p10le, yuv422p10be, yuv422p10], severity: warning,
+         when_extension: [mov, avi, mkv], why: "10-bit 4:2:2 YUV recommended"}
+      - {field: audio_codec, in: [pcm_s24le, pcm_s24be], severity: warning, if_present: true,
+         when_extension: [mov, avi, mkv], why: "48 kHz/24-bit PCM sound recommended"}
+      - {field: sample_rate, in: [48000], severity: warning, if_present: true,
+         when_extension: [mov, avi, mkv], why: "48 kHz/24-bit PCM sound recommended"}
+      # Access: an .mp4 is required; H.264 with AAC sound is recommended, at a constant bit
+      # rate of no more than 10 (MEAP writes "10 MB/s", most likely meaning megabits).
+      # Whether the rate is constant isn't checked. Tell MEAP before sending HD.
+      - {field: video_codec, in: [h264], severity: warning, when_extension: [mp4],
+         why: "H.264 recommended for the access copy"}
+      - {field: audio_codec, in: [aac], severity: warning, if_present: true,
+         when_extension: [mp4], why: "AAC sound recommended for the access copy"}
+      - {field: bit_rate_mbps, max: 10, severity: error, when_extension: [mp4],
+         why: "Access copies at 10 Mb/s or less"}
+    # Checksums for moving images become required in early 2027; `inventory` and `package`
+    # already make them.

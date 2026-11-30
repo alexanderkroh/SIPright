@@ -1,0 +1,91 @@
+# Which column of a MEAP metadata sheet goes where, for `match` and `package`. Written from the
+# MEAP Metadata Template (2024) and Metadata Handbook. Column names are found whatever their
+# case or spacing, and with or without the "*" the template puts on required fields, so
+# "* Number of files " is found as "Number of files". Change the right-hand names if your
+# sheet's headers differ; add Name.<role> columns freely, they're all read.
+
+# The template has a row of section labels (IDENTIFIERS | NOT PUBLISHED ...) above the
+# headers; the header row is found by looking for the `files` column. Set header_row (1 is
+# the first row) to say exactly. For a workbook, `sheet` names the tab ("Template").
+# header_row: 2
+sheet: Template
+
+# The files of each object. For a simple object (one file) the exact file name with its
+# extension; for a complex object (pages, front and back) the object name, which stands for
+# every file named after it with a sequence number: meap0099_abcd -> meap0099_abcd_001.tif ...
+files: File Name
+# How many files the object has; MEAP uses it to find files lost on the way.
+count: Number of files
+# A moving-image object is one row naming its .mp4; the preservation file of the same name
+# (.avi, .mov, .mkv) comes with it, and isn't counted in Number of files.
+companions: [mp4, avi, mov, mkv]
+# Page numbers: digits after the last underscore, and the highest still with a leading 0
+# (_099, _0123): enough digits that they never run out. strict: true refuses to package an
+# object whose numbers have gaps or repeats; otherwise `match` reports them.
+sequence:
+  pattern: '_(\d+)$'
+  leading_zero: true
+  strict: false
+
+# The identifier: MEAP objects have no ARK until UCLA publishes them, so the object's name
+# (its File Name, less any extension) becomes the METS OBJID.
+object_id: File Name
+local_id: Local identifier
+
+# Descriptive metadata, as MODS (inside the METS, and as mods.xml beside it). `element` is a
+# path of MODS elements; `split` makes one element per value (the template separates values
+# with |); `merge` puts elements under one parent; `parent_attributes` go on the
+# outermost element; `columns` reads every column matching a
+# pattern, and `role_from_header` takes Name.author's role from its header.
+mods:
+  - {column: Title, element: titleInfo/title}
+  - {column: Translated Title, element: titleInfo/title, parent_attributes: {type: translated}}
+  - {column: Alt Title, element: titleInfo/title, split: "|",
+     parent_attributes: {type: alternative}}
+  - {columns: "Name.*", element: name/namePart, split: "|", role_from_header: true}
+  - {column: Place of Origin, element: originInfo/place/placeTerm, attributes: {type: text},
+     merge: true}
+  - {column: Publisher, element: originInfo/publisher, merge: true}
+  - {column: Date Created (human readable), element: originInfo/dateCreated, split: "|",
+     merge: true}
+  - {column: Standardized Date (YYYY-MM-DD), element: originInfo/dateCreated,
+     attributes: {encoding: w3cdtf, keyDate: "yes"}, merge: true}
+  - {column: Date Range (YYYY-MM-DD/YYYY-MM-DD), element: originInfo/dateCreated,
+     attributes: {encoding: edtf, keyDate: "yes"}, merge: true}
+  - {column: Language Code, element: language/languageTerm, split: "|",
+     attributes: {type: code, authority: iso639-2b}}
+  - {column: Resource Type, element: typeOfResource, lower: true,
+     values: {software/multimedia: "software, multimedia"}}
+  - {column: Genre, element: genre, split: "|"}
+  - {column: Extent, element: physicalDescription/extent, merge: true}
+  - {column: Dimensions, element: physicalDescription/extent, merge: true}
+  - {column: Duration, element: physicalDescription/extent, merge: true}
+  - {column: Medium, element: physicalDescription/form, merge: true}
+  - {column: Description | English, element: abstract, attributes: {lang: eng}}
+  - {column: Description | Lang, element: abstract}
+  - {column: Note | English, element: note, attributes: {type: content, lang: eng}}
+  - {column: Note | Lang, element: note, attributes: {type: content}}
+  - {column: Subject.topic, element: subject/topic, split: "|"}
+  - {column: Subject.Name, element: subject/name/namePart, split: "|"}
+  - {column: Subject.Geographic, element: subject/geographic, split: "|"}
+  - {column: Subject.Temporal, element: subject/temporal, split: "|"}
+  - {column: Institution/Repository, element: location/physicalLocation, merge: true}
+  - {column: Box, element: location/shelfLocator, merge: true}
+  - {column: Folder, element: location/shelfLocator, merge: true}
+  - {column: "[Physical] Archival Collection Title", element: relatedItem/titleInfo/title,
+     parent_attributes: {type: host}}
+  - {column: Local identifier, element: identifier, attributes: {type: local}}
+  - {column: Rights.copyrightStatus, element: accessCondition,
+     attributes: {type: use and reproduction, displayLabel: Copyright status}}
+  - {column: Rights.publicationStatus, element: accessCondition,
+     attributes: {type: use and reproduction, displayLabel: Publication status}}
+  - {column: Rights.servicesContact, element: accessCondition,
+     attributes: {type: use and reproduction, displayLabel: Services contact}}
+
+# The Dublin Core kernel Merritt asks for (who, what, when), for the batch manifest. A list
+# takes the first filled-in column.
+manifest:
+  creator: "Name.*"
+  title: Title
+  date: [Standardized Date (YYYY-MM-DD), Date Range (YYYY-MM-DD/YYYY-MM-DD),
+         Date Created (human readable)]
