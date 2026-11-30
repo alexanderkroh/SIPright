@@ -1,0 +1,49 @@
+# An example spec, written from the Modern Endangered Archives Program's public digitization
+# guidance for grantees (Cohort 8 webinar, January 2026). It is not an official MEAP file:
+# check it against the current guides, and edit it, before relying on it.
+#
+# Each kind of file is recognised by `match`, then checked against `require`. Every rule has a
+# severity: "error" (doesn't meet the spec) or "warning" (worth a look). Values are compared
+# without regard to case.
+name: MEAP digitization specifications (example)
+source: https://static.library.ucla.edu/craftassetsprod/MEAP/MEAP-documents/Cohort-8_MEAP-Detailed-Webinar_Digitization-Jan-2026.pdf
+
+# Clutter that should never be delivered.
+system_files: [".DS_Store", "Thumbs.db", "desktop.ini", "._*", "~$*", "*.tmp"]
+
+# File and folder names: letters, digits, hyphens, underscores and one dot before the
+# extension; no spaces or accents, which break scripts and some storage systems.
+filenames:
+  pattern: '^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9]+)?$'
+  severity: warning
+
+kinds:
+  image:
+    match: {kind: image}
+    require:
+      - {field: extension, in: [tif, tiff], severity: error, why: "Images are delivered as TIFF"}
+      - {field: compression, in: [none, raw, "tiff_raw"], severity: error, why: "Uncompressed TIFF"}
+      - {field: dpi, min: 400, max: 600, severity: error, why: "400 to 600 dpi"}
+      - {field: icc_profile, contains: sRGB, severity: error, why: "sRGB colour profile"}
+      - {field: size_mb, min: 5, max: 50, severity: warning, why: "Usually 5 to 50 MB an image"}
+
+  audio:
+    match: {kind: audio}
+    require:
+      - {field: extension, in: [wav, bwf], severity: error, why: "Broadcast WAV"}
+      - {field: bwf, in: ["yes"], severity: warning, why: "A Broadcast WAV carries a bext chunk"}
+      - {field: audio_codec, in: [pcm_s16le, pcm_s24le, pcm_s32le, pcm_f32le], severity: error,
+         why: "Uncompressed PCM"}
+
+  video:
+    match: {kind: video}
+    # A preservation file and an access file of the same name, side by side.
+    pairs:
+      preservation: [mov, avi, mkv]
+      access: [mp4, m4v]
+      severity: error
+    require:
+      - {field: extension, in: [mov, avi, mkv, mp4, m4v], severity: error,
+         why: "Preservation .mov/.avi/.mkv, access .mp4"}
+      - {field: video_codec, in: [v210, rawvideo, r210, uyvy422, yuv4], severity: error,
+         when_extension: [mov, avi, mkv], why: "The preservation file is uncompressed"}

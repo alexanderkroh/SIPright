@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Minimal stand-in for http://www.loc.gov/standards/xlink/xlink.xsd: just the attributes
+     METS uses, so tests can validate METS offline. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://www.w3.org/1999/xlink"
+           xmlns:xlink="http://www.w3.org/1999/xlink"
+           attributeFormDefault="qualified">
+  <xs:attribute name="type" type="xs:string"/>
+  <xs:attribute name="href" type="xs:anyURI"/>
+  <xs:attribute name="role" type="xs:string"/>
+  <xs:attribute name="arcrole" type="xs:string"/>
+  <xs:attribute name="title" type="xs:string"/>
+  <xs:attribute name="show" type="xs:string"/>
+  <xs:attribute name="actuate" type="xs:string"/>
+  <xs:attribute name="label" type="xs:string"/>
+  <xs:attribute name="from" type="xs:string"/>
+  <xs:attribute name="to" type="xs:string"/>
+  <xs:attributeGroup name="simpleLink">
+    <xs:attribute ref="xlink:type" fixed="simple"/>
+    <xs:attribute ref="xlink:href"/>
+    <xs:attribute ref="xlink:role"/>
+    <xs:attribute ref="xlink:arcrole"/>
+    <xs:attribute ref="xlink:title"/>
+    <xs:attribute ref="xlink:show"/>
+    <xs:attribute ref="xlink:actuate"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="extendedLink">
+    <xs:attribute ref="xlink:type" fixed="extended"/>
+    <xs:attribute ref="xlink:role"/>
+    <xs:attribute ref="xlink:title"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="locatorLink">
+    <xs:attribute ref="xlink:type" fixed="locator"/>
+    <xs:attribute ref="xlink:href"/>
+    <xs:attribute ref="xlink:role"/>
+    <xs:attribute ref="xlink:title"/>
+    <xs:attribute ref="xlink:label"/>
+  </xs:attributeGroup>
+  <xs:attributeGroup name="arcLink">
+    <xs:attribute ref="xlink:type" fixed="arc"/>
+    <xs:attribute ref="xlink:arcrole"/>
+    <xs:attribute ref="xlink:title"/>
+    <xs:attribute ref="xlink:show"/>
+    <xs:attribute ref="xlink:actuate"/>
+    <xs:attribute ref="xlink:from"/>
+    <xs:attribute ref="xlink:to"/>
+  </xs:attributeGroup>
+</xs:schema>

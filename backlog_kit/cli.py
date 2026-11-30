@@ -1,0 +1,120 @@
+"""The backlog-kit command: one subcommand per step. Each reads and writes CSV, so every
+step can be checked, and corrected by hand, before the next.
+
+    backlog-kit inventory FOLDER -o inventory.csv [--previous old.csv] [--md5]
+    backlog-kit check inventory.csv --spec specs/meap-example.yaml -o issues.csv
+    backlog-kit dupes inventory.csv -o duplicates.csv
+    backlog-kit match inventory.csv --metadata sheet.csv --column "File Name" -o orphans.csv
+    backlog-kit apply FOLDER duplicates.csv [--do] [--delete]
+    backlog-kit package FOLDER --metadata sheet.csv --map maps/ucla-example.yaml -o packages/
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+from backlog_kit import __version__
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="backlog-kit",
+        description=__doc__.split("\n\n")[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument("--version", action="version", version=f"backlog-kit {__version__}")
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("inventory", help="every file in a folder, in a CSV")
+    p.add_argument("folder", type=Path)
+    p.add_argument("-o", "--out", type=Path, default=Path("inventory.csv"))
+    p.add_argument(
+        "--previous",
+        type=Path,
+        help="an earlier inventory: unchanged files keep their hashes instead of being read again",
+    )
+    p.add_argument("--md5", action="store_true", help="MD5 as well as SHA-256")
+    p.add_argument("--no-hash", action="store_true", help="skip checksums (a quick look)")
+
+    p = sub.add_parser("check", help="an inventory against a spec")
+    p.add_argument("inventory", type=Path)
+    p.add_argument("--spec", type=Path, required=True)
+    p.add_argument("-o", "--out", type=Path, default=Path("issues.csv"))
+
+    p = sub.add_parser("dupes", help="files with the same contents")
+    p.add_argument("inventory", type=Path)
+    p.add_argument("-o", "--out", type=Path, default=Path("duplicates.csv"))
+
+    p = sub.add_parser("match", help="an inventory against a metadata spreadsheet")
+    p.add_argument("inventory", type=Path)
+    p.add_argument("--metadata", type=Path, required=True)
+    p.add_argument("--column", required=True, help="the column naming each row's file(s)")
+    p.add_argument("--ignore-extension", action="store_true")
+    p.add_argument("--kind", action="append", help="only these kinds (image, audio, video...)")
+    p.add_argument("-o", "--out", type=Path, default=Path("orphans.csv"))
+
+    p = sub.add_parser("apply", help="carry out reviewed decisions (dry run unless --do)")
+    p.add_argument("folder", type=Path)
+    p.add_argument("decisions", type=Path)
+    p.add_argument("--do", action="store_true", help="actually do it")
+    p.add_argument(
+        "--delete", action="store_true", help="delete removals instead of moving them to _removed/"
+    )
+    p.add_argument("--log", type=Path, help="where to write the log (default: next to the CSV)")
+
+    p = sub.add_parser("package", help="a zip per object with METS, MODS and checksums")
+    p.add_argument("folder", type=Path)
+    p.add_argument("--metadata", type=Path, required=True)
+    p.add_argument("--map", type=Path, required=True)
+    p.add_argument("--inventory", type=Path, help="reuse its checksums and formats")
+    p.add_argument("--base-url", help="where the zips will be, for the batch manifest")
+    p.add_argument("-o", "--out", type=Path, default=Path("packages"))
+
+    a = ap.parse_args(argv)
+    try:
+        return _run(a)
+    except FileNotFoundError as exc:
+        print(f"backlog-kit: can't find {exc.filename}", file=sys.stderr)
+    except PermissionError as exc:
+        print(f"backlog-kit: not allowed to read or write {exc.filename}", file=sys.stderr)
+    except (UnicodeDecodeError, ValueError) as exc:
+        print(f"backlog-kit: {exc}", file=sys.stderr)
+    return 2
+
+
+def _run(a) -> int:
+    if a.command == "inventory":
+        from backlog_kit import inventory
+
+        if not a.folder.is_dir():
+            raise FileNotFoundError(2, "no such folder", str(a.folder))
+        inventory.run(a.folder, a.out, a.previous, a.md5, a.no_hash)
+    elif a.command == "check":
+        from backlog_kit import check
+
+        counts = check.run(a.inventory, a.spec, a.out)
+        return 1 if any(sev == "error" for sev, _ in counts) else 0
+    elif a.command == "dupes":
+        from backlog_kit import dupes
+
+        dupes.run(a.inventory, a.out)
+    elif a.command == "match":
+        from backlog_kit import match
+
+        match.run(a.inventory, a.metadata, a.column, a.out, a.ignore_extension, a.kind)
+    elif a.command == "apply":
+        from backlog_kit import apply
+
+        stamp = __import__("datetime").datetime.now().strftime("%Y%m%d-%H%M%S")
+        log = a.log or a.decisions.with_name(f"{a.decisions.stem}.applied-{stamp}.csv")
+        result = apply.run(a.folder, a.decisions, log, do=a.do, delete=a.delete)
+        return 1 if result["failed"] else 0
+    elif a.command == "package":
+        from backlog_kit import package
+
+        package.run(a.folder, a.metadata, a.map, a.out, a.inventory, a.base_url)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

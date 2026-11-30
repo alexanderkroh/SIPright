@@ -1,0 +1,32 @@
+# Which column of the metadata spreadsheet goes where in each package. An example: the column
+# names below are typical of a UCLA Library-style template, but check them against the
+# template you have and change the left-hand sides to match its headers exactly.
+
+# The object's identifier: becomes the METS OBJID. An ARK (ark:/13030/...) if the object has
+# one; otherwise the local identifier is used.
+object_id: Item ARK
+local_id: Local identifier
+
+# The files that belong to the object: one name, or several separated by |. Names are found
+# in the inventory by file name (folders ignored).
+files: File Name
+
+# Descriptive metadata, as MODS (inside the METS, and as mods.xml beside it). `element` is a
+# path of MODS elements; `split` makes one element per value; `attributes` are added as given.
+mods:
+  - {column: Title, element: titleInfo/title}
+  - {column: Name.creator, element: name/namePart, role: creator}
+  - {column: Date.creation, element: originInfo/dateCreated}
+  - {column: Type.typeOfResource, element: typeOfResource}
+  - {column: Language, element: language/languageTerm, attributes: {type: text}}
+  - {column: Description.note, element: abstract}
+  - {column: Subject topic, element: subject/topic, split: "|"}
+  - {column: Place of origin, element: originInfo/place/placeTerm, attributes: {type: text}}
+  - {column: Rights.copyrightStatus, element: accessCondition,
+     attributes: {type: use and reproduction}}
+
+# The Dublin Core kernel Merritt asks for (who, what, when), for the batch manifest.
+manifest:
+  creator: Name.creator
+  title: Title
+  date: Date.creation
