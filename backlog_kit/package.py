@@ -1,24 +1,36 @@
-"""package: one zip per object, ready to hand to a preservation repository, following the
-shape the Merritt repository (California Digital Library) describes for digital objects.
+"""package: objects ready to hand to the Merritt repository (California Digital Library), in
+the shapes Merritt's documentation and ingest code describe.
 
-For each row of a metadata spreadsheet (one row per object), the package holds the object's
-files, a METS file binding them (the object's identifier as OBJID, each file with its MIME
-type, size and MD5, a structural map in order), its descriptive metadata as MODS (inside the
-METS, and as mods.xml), and a SHA-256 checksum file. A batch manifest lists every package
-with its URL, checksum, size and Merritt's who/what/when, for submitting them together.
+For each row of a metadata spreadsheet (one row per object), the object gets its files, a METS
+file binding them (the object's identifier as OBJID, each file with its MIME type, size and
+MD5, a structural map in order), its descriptive metadata as MODS (inside the METS, and as
+mods.xml), and mrt-erc.txt: Merritt's own who/what/when/where, which Merritt reads to make the
+object findable and to match it to an object it already holds (so a corrected package becomes
+a new version, not a second object). Then, as asked:
+
+- zips (the default): one zip per object, its files at the zip's root (Merritt unpacks a zip
+  exactly as named, so a folder inside would become part of every stored path), with a SHA-256
+  checksum file; and a batch manifest of the zips.
+- manifests (--as manifests): a folder per object and an object manifest listing every file
+  with its SHA-256, so Merritt checks each file's checksum as it ingests it; and a batch
+  manifest of the object manifests. The files must then be served one by one, not zipped.
 
 Columns are mapped by a small YAML file (maps/meap-example.yaml), so a different template
 needs a different map, not different code. A row can name its files exactly, or by object
 name for a multi-page object (see objects.py). Rows with a problem (no identifier, a file that
-isn't there, fewer files than the sheet says) are listed in packages.csv and not packaged.
+isn't there, fewer files than the sheet says, an identifier used twice) are listed in
+packages.csv and not packaged.
 """
 
 import hashlib
 import mimetypes
+import os
 import re
+import shutil
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 from xml.etree import ElementTree as ET
 
 import yaml
@@ -33,8 +45,25 @@ XLINK = "http://www.w3.org/1999/xlink"
 XSI = "http://www.w3.org/2001/XMLSchema-instance"
 for prefix, uri in (("mets", METS), ("mods", MODS), ("xlink", XLINK), ("xsi", XSI)):
     ET.register_namespace(prefix, uri)
-BATCH_PROFILE = "http://uc3.cdlib.org/registry/ingest/manifest/mrt-container-batch-manifest"
-REPORT_FIELDS = ["object_id", "local_id", "title", "package", "files", "size", "md5", "problem"]
+PROFILES = "http://uc3.cdlib.org/registry/ingest/manifest/"
+BATCH_PROFILE = PROFILES + "mrt-container-batch-manifest"  # a batch of zips
+MANIFESTS_PROFILE = PROFILES + "mrt-batch-manifest"  # a batch of object manifests
+OBJECT_PROFILE = PROFILES + "mrt-ingest-manifest"  # one object's files
+BATCH_FIELDS = (
+    "nfo:fileUrl | nfo:hashAlgorithm | nfo:hashValue | nfo:fileSize | nfo:fileLastModified | "
+    "nfo:fileName | mrt:primaryIdentifier | mrt:localIdentifier | mrt:creator | mrt:title | "
+    "mrt:date"
+)
+OBJECT_FIELDS = (
+    "nfo:fileUrl | nfo:hashAlgorithm | nfo:hashValue | nfo:fileSize | nfo:fileLastModified | "
+    "nfo:fileName | mrt:mimeType"
+)
+MANIFEST_LIMIT = 5_000_000  # bytes: Merritt's limit for one .checkm file
+OBJECT_ADVICE = 30_000_000_000  # bytes: Merritt recommends objects under 30 GB for upload
+RESERVED = {"mets.xml", "mods.xml", "mrt-erc.txt", "checksums.sha256"}  # names package writes
+REPORT_FIELDS = [
+    "object_id", "local_id", "title", "package", "files", "size", "checksum", "problem", "note",
+]  # fmt: skip
 
 
 def _q(ns: str, tag: str) -> str:
@@ -172,7 +201,83 @@ def _hash(path: Path, algorithm: str) -> str:
 
 
 def _cell(v: str) -> str:
-    return (v or "").replace("|", ";").replace("\n", " ").strip()
+    """A manifest value: one line, with any "|" written %7C, as Merritt asks."""
+    return re.sub(r"\s+", " ", (v or "").replace("|", "%7C")).strip()
+
+
+def _names(v: str) -> str:
+    """A cell of several names (separated by |, as templates do) as one value: Merritt's
+    fields can't repeat, so they're joined with "; "."""
+    return "; ".join(n for n in split_names(v))
+
+
+def manifest_line(cells: list[str]) -> str:
+    """Cells joined Merritt's way: every cell up to nfo:fileName (the sixth) written, even when
+    empty; after it, empty cells only where a later cell has a value."""
+    cells = list(cells)
+    while len(cells) > 6 and not cells[-1]:
+        cells.pop()
+    return " | ".join(cells)
+
+
+def checkm(profile: str, fields: str, lines: list[str]) -> str:
+    return (
+        "#%checkm_0.7\n"
+        f"#%profile | {profile}\n"
+        "#%prefix | mrt: | http://merritt.cdlib.org/terms#\n"
+        "#%prefix | nfo: | http://www.semanticdesktop.org/ontologies/2007/03/22/nfo#\n"
+        f"#%fields | {fields}\n" + "".join(f"{x}\n" for x in lines) + "#%eof\n"
+    )
+
+
+def write_batches(out: Path, profile: str, lines: list[str], limit: int = MANIFEST_LIMIT):
+    """The batch manifest, split into batch-manifest-1.checkm, -2 ... if one would be over
+    Merritt's size limit. Returns the files written."""
+    head = len(checkm(profile, BATCH_FIELDS, []).encode())
+    parts, part, size = [], [], head
+    for line in lines:
+        n = len(line.encode()) + 1
+        if part and size + n > limit:
+            parts.append(part)
+            part, size = [], head
+        part.append(line)
+        size += n
+    parts.append(part)
+    for old in out.glob("batch-manifest*.checkm"):
+        old.unlink()
+    names = (
+        ["batch-manifest.checkm"]
+        if len(parts) == 1
+        else [f"batch-manifest-{i}.checkm" for i in range(1, len(parts) + 1)]
+    )
+    for name, part in zip(names, parts, strict=True):
+        (out / name).write_text(checkm(profile, BATCH_FIELDS, part), encoding="utf-8")
+    return names
+
+
+def erc(who: str, what: str, when: str, identifiers: list[str]) -> str:
+    """mrt-erc.txt: Merritt's kernel metadata. A "where" holding an ARK is read as the primary
+    identifier and any other as the local one; "(:unas)", unassigned, is passed over."""
+
+    def value(v: str) -> str:
+        return re.sub(r"\s+", " ", v or "").strip() or "(:unas)"
+
+    lines = ["erc:", f"who: {value(who)}", f"what: {value(what)}", f"when: {value(when)}"]
+    lines += [f"where: {value(i)}" for i in identifiers if i] or ["where: (:unas)"]
+    return "\n".join(lines) + "\n"
+
+
+def _place(src: Path, dst: Path) -> bool:
+    """dst as a hard link to src (no second copy), or a copy if that can't be done (another
+    drive). Returns whether it had to copy."""
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
+    try:
+        os.link(src, dst)
+        return False
+    except OSError:
+        shutil.copy2(src, dst)
+        return True
 
 
 def _first(row: dict, sheet: csvio.Sheet, names) -> str:
@@ -186,7 +291,10 @@ def _first(row: dict, sheet: csvio.Sheet, names) -> str:
     return next((row[h].strip() for h in headers if h and (row.get(h) or "").strip()), "")
 
 
-def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print) -> dict:
+def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
+        form="zips") -> dict:  # fmt: skip
+    if form not in ("zips", "manifests"):
+        raise ValueError(f"packages are zips or manifests, not {form!r}")
     root, out = Path(root).resolve(), Path(out)
     with open(map_path, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
@@ -207,13 +315,16 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print)
     if not base_url:
         base_url = "https://example.org/packages/"
         log(
-            "No --base-url: the batch manifest uses https://example.org/packages/; put the "
+            "No --base-url: the manifests use https://example.org/packages/; put the "
             "packages where the repository can fetch them and run again with their address."
         )
     base_url = base_url.rstrip("/") + "/"
     out.mkdir(parents=True, exist_ok=True)
     report, manifest = [], []
     m = cfg.get("manifest") or {}
+    seen_ids: dict[str, int] = {}  # identifier -> row, so none is used twice
+    seen_names: dict[str, int] = {}  # package name -> row
+    copied = 0
     for line, row in zip(sheet.lines, sheet.rows, strict=True):
         names = split_names(row.get(files_col))
         oid = (row.get(oid_col) or "").strip() if oid_col else ""
@@ -277,60 +388,132 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print)
             )
         if len({f["name"].lower() for f in files}) != len(files):
             problem = "two files share a name"
+        clash = next((f["name"] for f in files if f["name"].lower() in RESERVED), None)
+        if clash and not problem:
+            problem = f"{clash} is a name package writes itself; rename the file"
+        identifier = oid or local
+        if identifier and not problem:
+            if identifier in seen_ids:
+                problem = f"{identifier} is also row {seen_ids[identifier]}'s identifier"
+            elif safe_name(identifier).lower() in seen_names:
+                problem = (
+                    f"{identifier} would be packaged under the same name as row "
+                    f"{seen_names[safe_name(identifier).lower()]}"
+                )
+            else:
+                seen_ids[identifier] = line
+                seen_names[safe_name(identifier).lower()] = line
         if problem:
             report.append({**rec, "problem": problem})
             log(f"skip  {rec['object_id'] or f'row {line}'}: {problem}")
             continue
-        identifier = oid or local
         folder = safe_name(identifier)
+        ark = identifier if identifier.lower().startswith("ark:") else ""
+        local_id = local if ark else identifier
+        creator = _names(_first(row, sheet, m.get("creator")))
+        date = _first(row, sheet, m.get("date"))
         mods_el = mods(row, cfg.get("mods", []), sheet)
-        zip_path = out / f"{folder}.zip"
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-            z.writestr(f"{folder}/mets.xml", mets(identifier, title, mods_el, files))
-            z.writestr(f"{folder}/mods.xml", _xml(mods_el))
-            z.writestr(
-                f"{folder}/checksums.sha256",
-                "".join(f"{f['sha256']}  {f['name']}\n" for f in files),
-            )
+        extras = {
+            "mets.xml": mets(identifier, title, mods_el, files),
+            "mods.xml": _xml(mods_el),
+            "mrt-erc.txt": erc(creator, title, date, [ark, local_id]).encode(),
+        }
+        content = sum(f["size"] for f in files)
+        note = (
+            f"{content / 1e9:.0f} GB: Merritt recommends objects under 30 GB"
+            if content > OBJECT_ADVICE
+            else ""
+        )
+        if form == "zips":
+            target = out / f"{folder}.zip"
+            extras["checksums.sha256"] = "".join(
+                f"{f['sha256']}  {f['name']}\n" for f in files
+            ).encode()
+            with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+                for f in files:  # at the zip's root: Merritt keeps a zip's paths as they are
+                    z.write(f["path"], f["name"])
+                for name, data in extras.items():
+                    z.writestr(name, data)
+            algorithm, digest = "md5", _hash(target, "md5")
+        else:
+            objdir = out / folder
+            if objdir.exists():
+                shutil.rmtree(objdir)
+            objdir.mkdir(parents=True)
             for f in files:
-                z.write(f["path"], f"{folder}/{f['name']}")
-        md5 = _hash(zip_path, "md5")
-        size = zip_path.stat().st_size
+                copied += _place(f["path"], objdir / f["name"])
+            listed = [(f["name"], f["sha256"], f["size"], f["mime"]) for f in files]
+            for name, data in extras.items():
+                (objdir / name).write_bytes(data)
+                mime = "text/xml" if name.endswith(".xml") else "text/plain"
+                listed.append((name, hashlib.sha256(data).hexdigest(), len(data), mime))
+            text = checkm(
+                OBJECT_PROFILE,
+                OBJECT_FIELDS,
+                [
+                    manifest_line(
+                        [
+                            f"{base_url}{quote(folder)}/{quote(name)}",
+                            "sha-256",
+                            digest,
+                            str(size),
+                            "",
+                            name,
+                            mime,
+                        ]
+                    )
+                    for name, digest, size, mime in listed
+                ],
+            )
+            if len(text.encode()) > MANIFEST_LIMIT:
+                shutil.rmtree(objdir)
+                problem = "its manifest would be over Merritt's 5 MB limit; package it as a zip"
+                report.append({**rec, "problem": problem})
+                log(f"skip  {identifier}: {problem}")
+                continue
+            target = out / f"{folder}.checkm"
+            target.write_text(text, encoding="utf-8")
+            algorithm, digest = "sha-256", _hash(target, "sha256")
+        size = target.stat().st_size
         report.append(
-            {**rec, "package": zip_path.name, "files": len(files), "size": size, "md5": md5}
+            {
+                **rec,
+                "package": target.name,
+                "files": len(files),
+                "size": size if form == "zips" else content,
+                "checksum": f"{algorithm}:{digest}",
+                "note": note,
+            }
         )
         manifest.append(
-            " | ".join(
+            manifest_line(
                 [
-                    base_url + zip_path.name,
-                    "md5",
-                    md5,
+                    base_url + quote(target.name),
+                    algorithm,
+                    digest,
                     str(size),
                     "",
-                    zip_path.name,
-                    identifier if identifier.lower().startswith("ark:") else "",
-                    local if identifier.lower().startswith("ark:") else identifier,
-                    _cell(_first(row, sheet, m.get("creator"))),
+                    target.name,
+                    ark,
+                    _cell(local_id),
+                    _cell(creator),
                     _cell(title),
-                    _cell(_first(row, sheet, m.get("date"))),
+                    _cell(date),
                 ]
             )
         )
-        log(f"made  {zip_path.name}: {len(files)} file{'s' if len(files) != 1 else ''}")
-    (out / "batch-manifest.checkm").write_text(
-        "#%checkm_0.7\n"
-        f"#%profile | {BATCH_PROFILE}\n"
-        "#%prefix | mrt: | http://merritt.cdlib.org/terms#\n"
-        "#%prefix | nfo: | http://www.semanticdesktop.org/ontologies/2007/03/22/nfo#\n"
-        "#%fields | nfo:fileUrl | nfo:hashAlgorithm | nfo:hashValue | nfo:fileSize | "
-        "nfo:fileLastModified | nfo:fileName | mrt:primaryIdentifier | mrt:localIdentifier | "
-        "mrt:creator | mrt:title | mrt:date\n" + "".join(f"{x}\n" for x in manifest) + "#%eof\n",
-        encoding="utf-8",
-    )
+        if note:
+            log(f"note  {identifier}: {note}")
+        log(f"made  {target.name}: {len(files)} file{'s' if len(files) != 1 else ''}")
+    batches = write_batches(out, BATCH_PROFILE if form == "zips" else MANIFESTS_PROFILE, manifest)
     csvio.write(out / "packages.csv", report, REPORT_FIELDS)
     made = sum(1 for r in report if r.get("package"))
+    if copied:
+        log(f"{copied} file{'s' if copied != 1 else ''} copied (couldn't link across drives)")
+    if len(batches) > 1:
+        log(f"the batch manifest is in {len(batches)} parts, each under Merritt's 5 MB limit")
     log(
         f"{made} package{'s' if made != 1 else ''} made, {len(report) - made} with problems; "
         f"see {out / 'packages.csv'}"
     )
-    return {"made": made, "problems": len(report) - made}
+    return {"made": made, "problems": len(report) - made, "manifests": batches}

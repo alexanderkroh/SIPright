@@ -15,7 +15,7 @@ without asking twice.
 | `dupes` | Files with identical contents, grouped, with a suggestion of which copy to keep | `duplicates.csv` |
 | `match` | The inventory against a metadata spreadsheet (CSV or Excel): files no row describes, rows whose files aren't there, file counts that don't agree, multi-page objects with missing or badly numbered pages | `orphans.csv` |
 | `apply` | Carries out decisions someone wrote in a CSV (remove, move, rename): a dry run unless you say `--do`; removals go to a quarantine folder; every action logged | a log CSV |
-| `package` | One zip per object, with its files, METS (identifier, MIME types, checksums, order), MODS from the spreadsheet, and checksums, plus a batch manifest for submitting them, in the shape the Merritt repository describes | `packages/` |
+| `package` | Objects for the Merritt repository: each with its files, METS (identifier, MIME types, checksums, order), MODS from the spreadsheet and Merritt's `mrt-erc.txt`, as zips or as object manifests Merritt checks file by file, plus batch manifests within Merritt's limits | `packages/` |
 
 ## Install
 
@@ -68,28 +68,32 @@ backlog-kit package "/Volumes/Projects/Batch 07" --metadata "Batch 07 metadata.x
     --base-url https://files.example.org/batch07/ -o batch07/packages
 ```
 
-Each metadata row becomes `IDENTIFIER.zip`, holding:
+Each metadata row becomes an object holding:
 - the object's files: the ones its row names, every page of a multi-page object named by
   object name, and any companion files (a film's preservation file beside its `.mp4`)
 - `mets.xml`: the object's identifier as OBJID, each file with its MIME type, size and MD5, a
   structural map in order, and the descriptive metadata as MODS
 - `mods.xml`
-- `checksums.sha256`
+- `mrt-erc.txt`: Merritt's who/what/when/where, which makes the object findable in Merritt
+  and lets a corrected package come in as a new version of the same object
 
-`batch-manifest.checkm` lists every package with its URL, MD5, size, identifiers and the
-who/what/when the Merritt repository asks for. `packages.csv` reports every row, including
-the ones that couldn't be packaged and why: no identifier, a file that isn't there, or fewer
-files than the sheet's file count says.
+By default each object is a zip (`IDENTIFIER.zip`, files at its root, with `checksums.sha256`).
+With `--as manifests` each is a folder plus an object manifest listing every file's SHA-256,
+so Merritt verifies each file as it ingests it. Either way `batch-manifest.checkm` lists
+them all with URLs, checksums, sizes and the who/what/when, split into parts if it would pass
+Merritt's 5 MB limit. `packages.csv` reports every row, including the ones that couldn't be
+packaged and why: no identifier, a file that isn't there, fewer files than the sheet's file
+count says, or an identifier used twice. See [docs/package.md](docs/package.md).
 
 Which column goes where is set in a map ([maps/meap-example.yaml](maps/meap-example.yaml)),
 so a different metadata template needs a different map, not different code. Column names are
 found whatever their case or spacing, and the header row is found even under a row of
 section labels, as in MEAP's template.
 
-Check two things with your repository before submitting:
-- The batch manifest's profile line follows Merritt's checkm manifest format as CDL publishes
-  it; confirm the batch profile with them.
-- The tests validate the METS against the METS schema. The MODS isn't schema-validated here.
+The packaging follows Merritt's user documentation and, where that's silent, its ingest code
+(CDLUC3/mrt-ingest): how zips are unpacked, and how `mrt-erc.txt` is read. The tests check
+every manifest against the rules Merritt's own manifest validator applies, and the METS
+against the METS schema. The MODS isn't schema-validated here.
 
 ## Principles
 
@@ -121,7 +125,7 @@ and as Excel) with a row whose file was never scanned. Each step is run against 
 
 ## Status
 
-Version 0.2, a working sample. `specs/meap-example.yaml` and `maps/meap-example.yaml` are
+Version 0.3, a working sample. `specs/meap-example.yaml` and `maps/meap-example.yaml` are
 examples written from the Modern Endangered Archives Program's guides for grantees (the
 Digital Projects Guide, the print/image, audio and video digitization guides, the Metadata
 Handbook and the Metadata Template) and the Merritt repository's guidelines for digital

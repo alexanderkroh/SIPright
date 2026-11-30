@@ -7,6 +7,7 @@ step can be checked, and corrected by hand, before the next.
     backlog-kit match inventory.csv --metadata sheet.xlsx --map maps/meap-example.yaml
     backlog-kit apply FOLDER duplicates.csv [--do] [--delete]
     backlog-kit package FOLDER --metadata sheet.xlsx --map maps/meap-example.yaml -o packages/
+        [--as manifests] [--base-url https://server/packages/]
 """
 
 import argparse
@@ -65,13 +66,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--log", type=Path, help="where to write the log (default: next to the CSV)")
 
-    p = sub.add_parser("package", help="a zip per object with METS, MODS and checksums")
+    p = sub.add_parser(
+        "package", help="objects for Merritt: zips, or object manifests, with METS and MODS"
+    )
     p.add_argument("folder", type=Path)
     p.add_argument("--metadata", type=Path, required=True)
     p.add_argument("--map", type=Path, required=True)
     p.add_argument("--inventory", type=Path, help="reuse its checksums and formats")
-    p.add_argument("--base-url", help="where the zips will be, for the batch manifest")
+    p.add_argument(
+        "--base-url", help="the web address the packages will be served from, for the manifests"
+    )
     p.add_argument("-o", "--out", type=Path, default=Path("packages"))
+    p.add_argument(
+        "--as",
+        dest="form",
+        choices=["zips", "manifests"],
+        default="zips",
+        help="zips (default), or a folder and object manifest per object, so Merritt checks "
+        "every file's checksum on ingest",
+    )
 
     a = ap.parse_args(argv)
     try:
@@ -119,7 +132,7 @@ def _run(a) -> int:
     elif a.command == "package":
         from backlog_kit import package
 
-        package.run(a.folder, a.metadata, a.map, a.out, a.inventory, a.base_url)
+        package.run(a.folder, a.metadata, a.map, a.out, a.inventory, a.base_url, form=a.form)
     return 0
 
 
