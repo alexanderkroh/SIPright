@@ -45,9 +45,13 @@ def _check(rule: dict, row: dict) -> tuple[str, str] | None:
     """(expected, found) if the row breaks the rule, else None. A rule's own ``expected``
     (plain words, such as "uncompressed 10-bit video") is reported in place of the values."""
     broken = _broken(rule, row)
-    if broken and rule.get("expected"):
-        return str(rule["expected"]), broken[1]
-    return broken
+    if not broken:
+        return None
+    expected, found = broken
+    if "when_extension" in rule and found != "(none)":
+        # The rule depends on the file type, so say which: "ffv1, in a .mov file"
+        found = f"{found}, in a .{_value(row, 'extension')} file"
+    return str(rule.get("expected") or expected), found
 
 
 def _broken(rule: dict, row: dict) -> tuple[str, str] | None:

@@ -86,8 +86,11 @@ def test_check_against_the_spec(delivery, tmp_path, needs_ffmpeg):
     )
     assert expected[("Old Scans/meap1234_ph_0002.tif", "folder name")].startswith("letters,")
     assert expected[("video/meap1234_reel_002.mov", "video_codec")] == (
-        "uncompressed video (or FFV1 in an .mkv)"
+        "uncompressed video; FFV1 is accepted only in an .mkv file"
     )
+    reel = next(r for r in rows if r["path"] == "video/meap1234_reel_002.mov"
+                and r["rule"] == "video_codec")  # fmt: skip
+    assert reel["found"] == "ffv1, in a .mov file"  # the wrapper is part of what's wrong
     assert expected[("audio/meap1234_tasc_001_b.wav", "sample_rate")] == "96 kHz"
     assert not any(e.startswith("^") or " or yuv" in e for e in expected.values())
     assert ("MEAP1234_ph_0004.TIF", "file name", "error") in found
@@ -119,7 +122,7 @@ def test_access_copies_over_the_bit_rate_limit(tmp_path):
     out = tmp_path / "issues.csv"
     check.run(inv, SPEC, out, **quiet)
     rate = [r for r in csvio.read(out) if r["rule"] == "bit_rate_mbps"]
-    assert rate and rate[0]["found"] == "25.0" and rate[0]["severity"] == "error"
+    assert rate and rate[0]["found"] == "25.0, in a .mp4 file" and rate[0]["severity"] == "error"
 
 
 def test_an_old_style_filenames_rule_still_works(tmp_path):

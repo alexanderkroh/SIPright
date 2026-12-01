@@ -94,7 +94,10 @@ kinds:
       # Preservation: uncompressed; since 2026-07-06, FFV1 in .mkv is accepted too. (FFV1
       # should be version 3; the version isn't read here.)
       - {field: video_codec, in: [v210, rawvideo, r210, v410, uyvy422, yuv4], severity: error,
-         when_extension: [mov, avi], expected: "uncompressed video (or FFV1 in an .mkv)", why: "An uncompressed preservation file (or FFV1 in .mkv)"}
+         when_extension: [mov, avi],
+         expected: "uncompressed video; FFV1 is accepted only in an .mkv file",
+         why: "An uncompressed preservation file, or FFV1 in an .mkv (FFV1 in a .mov or
+           .avi can be rewrapped into .mkv without re-encoding)"}
       - {field: video_codec, in: [v210, rawvideo, r210, v410, uyvy422, yuv4, ffv1],
          severity: error, when_extension: [mkv], expected: "uncompressed or FFV1 video",
          why: "An uncompressed or FFV1 preservation file"}
