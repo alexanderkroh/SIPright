@@ -35,10 +35,15 @@ Comparing an inventory with the baseline finds:
 
 | Change | What the app sees |
 | --- | --- |
-| Changed | The same path, a new checksum, and which properties changed (dpi 300 → 600, say) |
-| Renamed or moved | The same checksum at a new path |
+| Overwritten | A file that now holds another file's contents (one renamed or copied over it), while its own original contents are nowhere in the batch. Listed first, in red, with the original's SHA-256 so it can be found in a backup |
 | Removed | A file that's no longer there |
+| Changed | The same path with new contents (an edit, a rescan saved over it), and which properties changed (dpi 300 → 600, say) |
+| Renamed or moved | A file's contents at a new path and no longer at their own, including onto a name that was taken, and two names swapped |
 | Added | A file that wasn't in the baseline |
+
+Changes are followed by contents, not only by names. So renaming `meap1234_ph_0001.tif` to
+`meap1234_ph_0005.tif`, when that name was taken (Finder's "Replace"), shows as what it is: the
+rename, and `meap1234_ph_0005.tif` overwritten, its original gone.
 
 Each change is then matched to the history since the baseline. A file as it is now is
 explained by an event that left it there with that checksum, following renames back. A file

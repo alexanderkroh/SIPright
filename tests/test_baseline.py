@@ -223,3 +223,65 @@ def test_packages_carry_the_reconciliation(delivery, tmp_path, sheet):
     (row,) = csvio.read(tmp_path / "packages/reconciliation.csv")
     assert row["kind"] == "removed" and row["status"] == "unrecorded"
     assert any("1 not recorded: describe them first" in x for x in lines)
+
+
+def _kinds(result):
+    return [(c["kind"], c["path"], c["new_path"]) for c in result["changes"]]
+
+
+def test_a_file_renamed_over_another_is_caught(delivery, tmp_path):
+    # Finder's "Replace": meap1234_ph_0001.tif renamed to a name that was taken
+    _start(delivery, tmp_path)
+    os.replace(delivery / "meap1234_ph_0001.tif", delivery / "meap1234_ph_0005.tif")
+    result = _now(delivery, tmp_path)
+    assert _kinds(result) == [
+        ("overwritten", "meap1234_ph_0005.tif", "meap1234_ph_0005.tif"),  # listed first
+        ("renamed", "meap1234_ph_0001.tif", "meap1234_ph_0005.tif"),
+    ]
+    lost, moved = result["changes"]
+    assert "meap1234_ph_0001.tif was renamed onto it; its own contents are gone" in lost["observed"]
+    assert "that file's original contents are gone" in moved["observed"][0]
+    assert result["counts"]["unrecorded"] == 2
+
+
+def test_swapped_names_are_two_renames(delivery, tmp_path):
+    _start(delivery, tmp_path)
+    a, b = delivery / "meap1234_ph_0001.tif", delivery / "meap1234_ph_0005.tif"
+    a.rename(tmp_path / "swap")
+    b.rename(a)
+    (tmp_path / "swap").rename(b)
+    result = _now(delivery, tmp_path)
+    assert _kinds(result) == [
+        ("renamed", "meap1234_ph_0001.tif", "meap1234_ph_0005.tif"),
+        ("renamed", "meap1234_ph_0005.tif", "meap1234_ph_0001.tif"),
+    ]
+    assert all("which has moved too" in c["observed"][0] for c in result["changes"])
+
+
+def test_a_file_copied_over_another_is_caught(delivery, tmp_path):
+    _start(delivery, tmp_path)
+    shutil.copy(delivery / "meap1234_ph_0001.tif", delivery / "meap1234_ph_0005.tif")
+    result = _now(delivery, tmp_path)
+    (lost,) = result["changes"]
+    assert (lost["kind"], lost["path"]) == ("overwritten", "meap1234_ph_0005.tif")
+    assert lost["observed"] == ["now a copy of meap1234_ph_0001.tif; its own contents are gone"]
+
+
+def test_an_edit_is_still_an_edit(delivery, tmp_path):
+    _start(delivery, tmp_path)
+    with (delivery / "meap1234_ph_0005.tif").open("ab") as fh:
+        fh.write(b"edited")
+    assert _kinds(_now(delivery, tmp_path)) == [
+        ("changed", "meap1234_ph_0005.tif", "meap1234_ph_0005.tif")
+    ]
+
+
+def test_an_overwrite_can_be_recorded(delivery, tmp_path):
+    _start(delivery, tmp_path)
+    os.replace(delivery / "meap1234_ph_0001.tif", delivery / "meap1234_ph_0005.tif")
+    result = _now(delivery, tmp_path)
+    lost = next(c for c in result["changes"] if c["kind"] == "overwritten")
+    baseline.record([{**lost, "type": "deletion", "description": "A mistake; restored from "
+                      "backup next"}], tmp_path / "history.csv")  # fmt: skip
+    again = _now(delivery, tmp_path)
+    assert next(c for c in again["changes"] if c["kind"] == "overwritten")["status"] == "reported"

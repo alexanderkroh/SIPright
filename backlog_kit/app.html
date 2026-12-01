@@ -153,6 +153,9 @@
   .status { font-size: 0.86rem; }
   .status.verified, .status.reported { color: var(--ok); }
   .status.observed { color: var(--warn); }
+  .changes tr.lost td { background: var(--err-bg); }
+  .changes tr.lost td.what { color: var(--err); }
+  .lost-note { color: var(--err); font-size: 0.84rem; }
   .rebase { display: grid; gap: 0.5rem; max-width: 34rem; }
   .rebase[hidden] { display: none; }
   dialog .dlg-body { padding: 0.9rem 1.1rem; display: grid; gap: 0.2rem; }
@@ -711,7 +714,8 @@ $("rp-form").addEventListener("submit", async (e) => {
 });
 
 // ---- changes since the baseline ----
-const KIND_NAMES = { changed: "Changed", renamed: "Renamed or moved", removed: "Removed", added: "Added" };
+const KIND_NAMES = { changed: "Changed", renamed: "Renamed or moved", removed: "Removed", added: "Added",
+  overwritten: "Overwritten" };
 const STATUS_NAMES = { verified: "Made and checked by the app", reported: "Described",
   observed: "Recorded, not described", unrecorded: "Not recorded" };
 const TYPE_NAMES = { capture: "Scanned or transferred again", modification: "Edited",
@@ -753,12 +757,15 @@ function changesPanel(panel, r) {
     rebase));
 
   const open = b.changes.filter((c) => c.status === "unrecorded");
+  const lost = b.changes.filter((c) => c.kind === "overwritten" && c.status === "unrecorded");
   const fresh = state.fresh ? " fresh" : ""; state.fresh = false;
   let cls = "ok", title = "No changes since the baseline";
   if (b.total && !open.length) title = `All ${plural(b.total, "change")} since the baseline accounted for`;
   if (open.length) { cls = "warn"; title = `${fmt(open.length)} of ${plural(b.total, "change")} since the baseline not recorded`; }
+  if (lost.length) { cls = "err"; title = `${plural(lost.length, "file")} overwritten since the baseline: ${lost.length === 1 ? "its" : "their"} original contents are gone`; }
   panel.append(h("section", { class: `verdict ${cls}${fresh}` }, h("h2", {}, title),
-    h("p", {}, open.length ? "Say what was done to each, so the history is complete before you submit."
+    h("p", {}, lost.length ? "If this wasn't meant, restore the originals from a backup or from the files as they were sent, then check again. Then say what was done to each change, so the history is complete."
+      : open.length ? "Say what was done to each, so the history is complete before you submit."
       : b.total ? "Every difference from the baseline is explained by the history." : "The batch is exactly as it was when the baseline was set.")));
   if (!b.total) return;
 
@@ -776,10 +783,14 @@ function changesPanel(panel, r) {
       rec = h("td", {}, h("span", { class: `status ${c.status}` }, STATUS_NAMES[c.status]),
         c.explained_by ? h("div", { class: "muted", style: "font-size: 0.82rem" }, c.explained_by) : null);
     }
-    return h("tr", {}, h("td", { class: "what" }, KIND_NAMES[c.kind]),
+    const gone = c.kind === "overwritten" ? h("div", { class: "lost-note" },
+      "Its original contents aren't anywhere in the batch. To find them in a backup, their SHA-256 is ",
+      h("span", { class: "path" }, c.sha256), ".") : null;
+    return h("tr", { class: c.kind === "overwritten" ? "lost" : null }, h("td", { class: "what" }, KIND_NAMES[c.kind]),
       h("td", { class: "path" }, c.path || "", c.path && c.new_path && c.new_path !== c.path ? h("div", { class: "muted" }, `now ${c.new_path}`) : null,
         !c.path ? c.new_path : null),
-      h("td", {}, (c.observed || []).join("; ") || "", c.now ? h("div", { class: "muted" }, `Checked now: ${c.now}`) : null),
+      h("td", {}, (c.observed || []).join("; ") || "", gone,
+        c.now ? h("div", { class: "muted" }, `Checked now: ${c.now}`) : null),
       rec);
   });
   panel.append(h("div", { class: "group fixlist changes" }, h("table", {},

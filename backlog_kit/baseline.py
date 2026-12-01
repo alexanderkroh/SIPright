@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from backlog_kit import csvio, inventory
+from backlog_kit.dupes import _rank
 from backlog_kit.fixes import _append, _event, sha256
 
 BASELINE, META, ARCHIVE = "baseline.csv", "baseline.json", "baselines"
@@ -51,6 +52,7 @@ SUGGESTED = {
     "renamed": "filename change",
     "removed": "deletion",
     "added": "creation",
+    "overwritten": "deletion",
 }
 MANUAL_TYPES = [
     "capture",
@@ -142,66 +144,74 @@ def _props(before: dict, after: dict) -> list[str]:
 
 
 def compare(base: list[dict], current: list[dict]) -> list[dict]:
-    """Every difference between the baseline and now."""
+    """Every difference between the baseline and now, following contents, not only names.
+
+    - changed: the same path with new contents that weren't anywhere in the baseline (an
+      edit, a rescan saved over it);
+    - renamed: a baseline file's contents now at another path, and no longer at their own
+      (moved, renamed, swapped with another, or renamed over another file);
+    - overwritten: a path that now holds another baseline file's contents, while its own
+      original contents are nowhere in the batch any more (renamed or copied over): data
+      that's gone, unless it's in a backup;
+    - removed: a path, and its contents, gone;
+    - added: a path with contents that weren't in the baseline."""
     was = {r["path"]: r for r in base}
     now_ = {r["path"]: r for r in current}
-    new_by_sha: dict[str, list[str]] = {}
-    for p, r in now_.items():
-        if p not in was and r.get("sha256"):
-            new_by_sha.setdefault(r["sha256"], []).append(p)
-    changes, moved_to = [], set()
-    for p, b in sorted(was.items()):
-        c = now_.get(p)
-        if c is not None:
-            if b.get("sha256") and c.get("sha256") and b["sha256"] != c["sha256"]:
-                changes.append(
-                    {
-                        "kind": "changed",
-                        "path": p,
-                        "new_path": p,
-                        "sha256": b["sha256"],
-                        "new_sha256": c["sha256"],
-                        "observed": _props(b, c),
-                    }
-                )
+    sha_was = {p: r.get("sha256") or "" for p, r in was.items()}
+    sha_now = {p: r.get("sha256") or "" for p, r in now_.items()}
+    present = set(sha_now.values())  # every content in the batch now
+    stayed = {p for p in was if p in now_ and sha_now[p] and sha_now[p] == sha_was[p]}
+    changes: list[dict] = []
+    arrived_at: set[str] = set()  # current paths explained as a baseline file's new place
+
+    def add(kind, path, new_path, sha, new_sha, observed):
+        changes.append({"kind": kind, "path": path, "new_path": new_path, "sha256": sha,
+                        "new_sha256": new_sha, "observed": observed})  # fmt: skip
+
+    # Contents that left their path, found at another
+    for p in sorted(was):
+        if p in stayed or not sha_was[p]:
             continue
-        candidates = [q for q in new_by_sha.get(b.get("sha256") or "", []) if q not in moved_to]
-        if candidates:
-            q = candidates[0]
-            moved_to.add(q)
-            changes.append(
-                {
-                    "kind": "renamed",
-                    "path": p,
-                    "new_path": q,
-                    "sha256": b["sha256"],
-                    "new_sha256": b["sha256"],
-                    "observed": [],
-                }
-            )
+        targets = [q for q in sorted(now_) if q != p and q not in stayed
+                   and q not in arrived_at and sha_now[q] == sha_was[p]]  # fmt: skip
+        if targets:
+            q = targets[0]
+            arrived_at.add(q)
+            note = []
+            if q in was and sha_was[q] not in present:
+                note.append(f"put where {q} was; that file's original contents are gone")
+            elif q in was:
+                note.append(f"in place of {q}, which has moved too")
+            add("renamed", p, q, sha_was[p], sha_was[p], note)
+    moved_from = {c["path"] for c in changes}
+    # What's left of the baseline: edited, overwritten or removed
+    for p in sorted(was):
+        if p in stayed or p in moved_from:
+            continue
+        original_gone = sha_was[p] not in present
+        if p in now_:
+            if p in arrived_at:  # another file was renamed onto this path
+                if original_gone:
+                    source = next(c["path"] for c in changes if c["new_path"] == p)
+                    add("overwritten", p, p, sha_was[p], sha_now[p],
+                        [f"{source} was renamed onto it; its own contents are gone"])  # fmt: skip
+                continue
+            same = [was[o] for o in was if o != p and sha_was[o] == sha_now[p]]
+            copy_of = min(same, key=_rank)["path"] if same else None  # the likeliest original
+            if copy_of and original_gone:
+                add("overwritten", p, p, sha_was[p], sha_now[p],
+                    [f"now a copy of {copy_of}; its own contents are gone"])  # fmt: skip
+            else:
+                add("changed", p, p, sha_was[p], sha_now[p], _props(was[p], now_[p]))
         else:
-            changes.append(
-                {
-                    "kind": "removed",
-                    "path": p,
-                    "new_path": "",
-                    "sha256": b.get("sha256", ""),
-                    "new_sha256": "",
-                    "observed": [],
-                }
-            )
-    for q, c in sorted(now_.items()):
-        if q not in was and q not in moved_to:
-            changes.append(
-                {
-                    "kind": "added",
-                    "path": "",
-                    "new_path": q,
-                    "sha256": "",
-                    "new_sha256": c.get("sha256", ""),
-                    "observed": [],
-                }
-            )
+            add("removed", p, "", sha_was[p], "", [] if original_gone else
+                ["its contents are still in the batch, under another name"])  # fmt: skip
+    # New paths
+    for q in sorted(now_):
+        if q not in was and q not in arrived_at:
+            add("added", "", q, "", sha_now[q], [])
+    order = {"overwritten": 0, "removed": 1, "changed": 2, "renamed": 3, "added": 4}
+    changes.sort(key=lambda c: (order[c["kind"]], c["path"] or c["new_path"]))
     for n, ch in enumerate(changes, 1):
         ch["id"] = str(n)
         ch["suggested"] = SUGGESTED[ch["kind"]]
@@ -236,6 +246,9 @@ def account(changes: list[dict], history: list[dict], since: str) -> list[dict]:
     for ch in changes:
         if ch["kind"] in ("changed", "added"):
             found = arrived(ch["new_path"], ch["new_sha256"])
+        elif ch["kind"] == "overwritten":  # an event saying its original was let go
+            found = [e for e in events if e.get("path") == ch["path"]
+                     and e.get("sha256") == ch["sha256"]]  # fmt: skip
         elif ch["kind"] == "removed":
             found = left(ch["path"])
         else:  # renamed: what put it at its new name (the last of a chain), or took it away
@@ -313,6 +326,7 @@ def record(changes: list[dict], history, who=None) -> int:
         kind = ch["kind"]
         observation = {
             "changed": "the file's contents changed (new SHA-256)",
+            "overwritten": "its original contents are no longer in the batch",
             "renamed": f"the same file, now at {ch.get('new_path')}",
             "removed": "the file is no longer in the batch",
             "added": "a file not in the baseline",
