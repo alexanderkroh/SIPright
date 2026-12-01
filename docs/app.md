@@ -32,8 +32,16 @@ Keep the terminal window open while you use the page; press Ctrl+C there to stop
   agree, page numbering and object folders.
 - **Duplicates**: files with the same contents, and which copy to keep. Nothing is removed
   from the page: edit `duplicates.csv` and run `backlog-kit apply` for that, so removing
-  files is always a separate, reviewed step.
-- **Package**: zips or object manifests for Merritt, as `backlog-kit package` makes them.
+  files is always a separate, reviewed step (or a fix you approve, which sets files aside in
+  `_removed/` rather than deleting them).
+- **Fixes**: what can be fixed safely (renames, clutter and copies set aside, misfiled files
+  moved, FFV1 rewrapped into `.mkv`), each with a box to tick; what needs a tool, with the
+  command; and what only a person should do. Apply makes the ticked fixes, checks each one,
+  then checks the batch again. See [fix](fix.md).
+- **History**: every change made to the batch, with the program, who approved it and how it
+  was checked, as recorded in `history.csv`.
+- **Package**: zips or object manifests for Merritt, as `backlog-kit package` makes them,
+  with the history of each object's files in its METS.
 
 **What it writes** is exactly what the command line writes: `inventory.csv`, `issues.csv`,
 `duplicates.csv`, `orphans.csv`, and `packages/` or `manifests/`, in the results folder. So
@@ -46,7 +54,7 @@ the same batch again reuses the checksums of files that haven't changed, so it's
   without it are refused, as are requests addressed to any other host name, so other web
   pages you have open can't use it.
 - It only accepts JSON from its own page, runs one job at a time, and has no way to delete
-  or move files in a batch.
+  or move files in a batch except the fixes you approve.
 
 **Needs** only Python's standard library for the page and server. Reading Excel sheets needs
 openpyxl (`pip install "backlog-kit[excel]"`), and FFmpeg and Siegfried are used if

@@ -36,6 +36,7 @@ from xml.etree import ElementTree as ET
 import yaml
 
 from backlog_kit import __version__, csvio
+from backlog_kit.fixes import PREMIS, events_for, premis_event, read_history
 from backlog_kit.inventory import walk
 from backlog_kit.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
 
@@ -43,7 +44,8 @@ METS = "http://www.loc.gov/METS/"
 MODS = "http://www.loc.gov/mods/v3"
 XLINK = "http://www.w3.org/1999/xlink"
 XSI = "http://www.w3.org/2001/XMLSchema-instance"
-for prefix, uri in (("mets", METS), ("mods", MODS), ("xlink", XLINK), ("xsi", XSI)):
+for prefix, uri in (("mets", METS), ("mods", MODS), ("premis", PREMIS), ("xlink", XLINK),
+                    ("xsi", XSI)):  # fmt: skip
     ET.register_namespace(prefix, uri)
 PROFILES = "http://uc3.cdlib.org/registry/ingest/manifest/"
 BATCH_PROFILE = PROFILES + "mrt-container-batch-manifest"  # a batch of zips
@@ -135,7 +137,8 @@ def mods(row: dict, rules: list[dict], sheet: csvio.Sheet | None = None) -> ET.E
     return root
 
 
-def mets(object_id: str, label: str, mods_el: ET.Element, files: list[dict]) -> bytes:
+def mets(object_id: str, label: str, mods_el: ET.Element, files: list[dict],
+         history: list[dict] | None = None) -> bytes:  # fmt: skip
     root = ET.Element(
         _q(METS, "mets"),
         {
@@ -157,6 +160,20 @@ def mets(object_id: str, label: str, mods_el: ET.Element, files: list[dict]) -> 
     dmd = ET.SubElement(root, _q(METS, "dmdSec"), {"ID": "DMD1"})
     wrap = ET.SubElement(dmd, _q(METS, "mdWrap"), {"MDTYPE": "MODS"})
     ET.SubElement(wrap, _q(METS, "xmlData")).append(mods_el)
+    # What was done to the files (renames, rewraps, quarantine), as PREMIS events
+    admids: dict[int, list[str]] = {}
+    ids: dict[str, str] = {}
+    amd = None
+    for n, f in enumerate(files, 1):
+        for e in events_for(f.get("rel", f["name"]), history or []):
+            if e["event"] not in ids:
+                if amd is None:
+                    amd = ET.SubElement(root, _q(METS, "amdSec"), {"ID": "AMD1"})
+                ids[e["event"]] = f"EVENT{len(ids) + 1}"
+                dp = ET.SubElement(amd, _q(METS, "digiprovMD"), {"ID": ids[e["event"]]})
+                w = ET.SubElement(dp, _q(METS, "mdWrap"), {"MDTYPE": "PREMIS:EVENT"})
+                ET.SubElement(w, _q(METS, "xmlData")).append(premis_event(e))
+            admids.setdefault(n, []).append(ids[e["event"]])
     sec = ET.SubElement(root, _q(METS, "fileSec"))
     grp = ET.SubElement(sec, _q(METS, "fileGrp"), {"USE": "original"})
     for n, f in enumerate(files, 1):
@@ -170,6 +187,7 @@ def mets(object_id: str, label: str, mods_el: ET.Element, files: list[dict]) -> 
                 "CHECKSUM": f["md5"],
                 "CHECKSUMTYPE": "MD5",
                 **({"CREATED": f["modified"].replace("+00:00", "Z")} if f.get("modified") else {}),
+                **({"ADMID": " ".join(admids[n])} if n in admids else {}),
             },
         )
         ET.SubElement(el, _q(METS, "FLocat"), {"LOCTYPE": "URL", _q(XLINK, "href"): f["name"]})
@@ -292,10 +310,13 @@ def _first(row: dict, sheet: csvio.Sheet, names) -> str:
 
 
 def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
-        form="zips") -> dict:  # fmt: skip
+        form="zips", history=None) -> dict:  # fmt: skip
     if form not in ("zips", "manifests"):
         raise ValueError(f"packages are zips or manifests, not {form!r}")
     root, out = Path(root).resolve(), Path(out)
+    if history is None and inventory:  # fix keeps its history beside the inventory
+        history = Path(inventory).parent / "history.csv"
+    events = read_history(history)
     with open(map_path, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
     sheet = csvio.read_sheet(
@@ -373,6 +394,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
             files.append(
                 {
                     "path": p,
+                    "rel": p.relative_to(root).as_posix(),
                     "name": p.name,
                     "size": st.st_size,
                     "md5": inv.get("md5") or _hash(p, "md5"),
@@ -414,7 +436,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         date = _first(row, sheet, m.get("date"))
         mods_el = mods(row, cfg.get("mods", []), sheet)
         extras = {
-            "mets.xml": mets(identifier, title, mods_el, files),
+            "mets.xml": mets(identifier, title, mods_el, files, events),
             "mods.xml": _xml(mods_el),
             "mrt-erc.txt": erc(creator, title, date, [ark, local_id]).encode(),
         }

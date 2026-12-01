@@ -17,9 +17,9 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from backlog_kit import csvio
+from backlog_kit.inventory import QUARANTINE
 
 LOG_FIELDS = ["when", "action", "path", "target", "result", "detail"]
-QUARANTINE = "_removed"
 
 
 def _sha256(path: Path) -> str:

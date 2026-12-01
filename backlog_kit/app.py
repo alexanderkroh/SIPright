@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from backlog_kit import __version__, check, csvio, dupes, inventory, match, package
+from backlog_kit import __version__, check, csvio, dupes, fixes, inventory, match, package
 
 HERE = Path(__file__).resolve().parent
 LIMIT = 20_000  # rows sent to the page per table; the CSV has the rest
@@ -128,6 +128,7 @@ def run_check(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_p
         "orphan_counts": orphans or {},
         "orphans": orphan_rows,
         "orphans_total": n_orphans,
+        "history": _rows(out_dir / "history.csv")[0],
     }
 
 
@@ -144,7 +145,36 @@ def run_package(job: Job, folder: str, out: str, sheet: str, map_path: str, form
     return {**result, "out": str(out_dir.resolve()), "packages": rows, "total": total}
 
 
-TASKS = {"check": run_check, "package": run_package}
+def run_fixes(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_path: str = ""):
+    """What can be fixed, from the last check's inventory."""
+    out_dir = Path(out).expanduser()
+    inv = out_dir / "inventory.csv"
+    if not inv.is_file():
+        raise ValueError("Check the batch first; fixes are worked out from what it found.")
+    found = fixes.propose(inv, Path(spec).expanduser(), out_dir / "fixes.csv",
+                          sheet=Path(sheet).expanduser() if sheet else None,
+                          map_path=Path(map_path).expanduser() if map_path else None,
+                          log=job.log)  # fmt: skip
+    return {"fixes": found, "tools": {k: bool(v) for k, v in fixes.tools().items()}}
+
+
+def run_apply(job: Job, folder: str, out: str, spec: str, ids: list, sheet: str = "",
+              map_path: str = ""):  # fmt: skip
+    """The approved fixes, then the batch checked again."""
+    out_dir = Path(out).expanduser()
+    if not ids:
+        raise ValueError("Choose at least one fix to apply.")
+    done = fixes.apply(Path(folder).expanduser(), out_dir / "fixes.csv", out_dir / "history.csv",
+                       do=True, ids=[str(i) for i in ids],
+                       sheet=Path(sheet).expanduser() if sheet else None,
+                       map_path=Path(map_path).expanduser() if map_path else None,
+                       out_dir=out_dir, log=job.log)  # fmt: skip
+    job.log("Checking the batch again")
+    again = run_check(job, folder, out, spec, done["sheet"] or sheet, map_path)
+    return {"applied": {k: v for k, v in done.items() if k != "renamed"}, "check": again}
+
+
+TASKS = {"check": run_check, "package": run_package, "fixes": run_fixes, "apply": run_apply}
 
 
 def browse(path: str, want: str) -> dict:

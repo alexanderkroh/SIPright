@@ -59,9 +59,15 @@ def hashes(path: Path, md5: bool) -> dict:
     return {"sha256": sha.hexdigest(), "md5": m.hexdigest() if m else ""}
 
 
+QUARANTINE = "_removed"  # where apply and fix put what they take out of a batch
+
+
 def walk(root: Path):
-    """Every file under root, in a stable order; links aren't followed."""
+    """Every file under root, in a stable order; links aren't followed. The quarantine folder
+    at the top (_removed/) is left out: what's in it has been taken out of the batch."""
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        if Path(dirpath) == Path(root) and QUARANTINE in dirnames:
+            dirnames.remove(QUARANTINE)
         dirnames.sort()
         for name in sorted(filenames):
             p = Path(dirpath) / name
