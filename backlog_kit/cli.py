@@ -8,6 +8,8 @@ step can be checked, and corrected by hand, before the next.
     backlog-kit apply FOLDER duplicates.csv [--do] [--delete]
     backlog-kit package FOLDER --metadata sheet.xlsx --map maps/meap-example.yaml -o packages/
         [--as manifests] [--base-url https://server/packages/]
+    backlog-kit fix FOLDER --inventory inventory.csv --spec spec.yaml [--metadata --map]
+    backlog-kit fix FOLDER --apply fixes.csv [--metadata --map] [--do]
     backlog-kit app [--port 8765] [--no-browser]   (the same, in a page in your browser)
 """
 
@@ -87,6 +89,25 @@ def main(argv: list[str] | None = None) -> int:
         "every file's checksum on ingest",
     )
 
+    p = sub.add_parser(
+        "fix",
+        help="fixes for what check found: propose them, then apply the ones you approve",
+        description="Without --apply: writes fixes.csv, the fixes that can be made safely, the "
+        "ones needing a tool, and what to do by hand. Put yes in the approve column of the "
+        "fixes you want, then run again with --apply fixes.csv (a dry run until you add --do). "
+        "Every change is recorded in history.csv as a PREMIS event.",
+    )
+    p.add_argument("folder", type=Path, help="the batch folder")
+    p.add_argument("--inventory", type=Path, help="the inventory check was run on")
+    p.add_argument("--spec", type=Path, help="the spec check was run against")
+    p.add_argument("--metadata", type=Path, help="the metadata sheet, for page numbers and names")
+    p.add_argument("--map", type=Path, help="the column map for the sheet")
+    p.add_argument("-o", "--out", type=Path, default=Path("fixes.csv"))
+    p.add_argument("--apply", type=Path, metavar="FIXES_CSV", help="apply the approved fixes")
+    p.add_argument("--history", type=Path, help="where to record changes (default: beside "
+                   "the fixes CSV)")  # fmt: skip
+    p.add_argument("--do", action="store_true", help="make the changes; without it, a dry run")
+
     p = sub.add_parser("app", help="the steps in a page in your browser, on this computer")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="print the address; don't open it")
@@ -138,6 +159,20 @@ def _run(a) -> int:
         from backlog_kit import package
 
         package.run(a.folder, a.metadata, a.map, a.out, a.inventory, a.base_url, form=a.form)
+    elif a.command == "fix":
+        from backlog_kit import fixes
+
+        if a.apply:
+            history = a.history or a.apply.parent / "history.csv"
+            r = fixes.apply(a.folder, a.apply, history, do=a.do, sheet=a.metadata,
+                            map_path=a.map, out_dir=a.apply.parent)  # fmt: skip
+            if not a.do:
+                print(f"A dry run: nothing changed. Run again with --do to make "
+                      f"{r['would do']} change{'s' if r['would do'] != 1 else ''}.")  # fmt: skip
+            return 1 if r["failed"] else 0
+        if not (a.inventory and a.spec):
+            raise ValueError("fix needs --inventory and --spec (or --apply FIXES_CSV)")
+        fixes.propose(a.inventory, a.spec, a.out, sheet=a.metadata, map_path=a.map)
     elif a.command == "app":
         from backlog_kit import app
 

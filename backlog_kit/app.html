@@ -127,6 +127,17 @@
   .note { font-size: 0.88rem; color: var(--slate); max-width: 46rem; margin: 0 0 1rem; }
   .more { font-size: 0.85rem; color: var(--slate); padding: 0.6rem 1rem; }
 
+  .fixlist td.tick { width: 2.2rem; padding-right: 0; }
+  .fixlist input[type=checkbox] { width: 1.05rem; height: 1.05rem; accent-color: var(--act); }
+  .fixlist td.what { white-space: nowrap; font-weight: 600; }
+  .cmd { font-family: var(--mono); font-size: 0.8rem; background: #f5f7f8; border: 1px solid var(--line);
+         border-radius: 4px; padding: 0.3rem 0.45rem; word-break: break-all; display: block;
+         user-select: all; }
+  .section-head { display: flex; align-items: baseline; gap: 0.75rem; margin: 1.4rem 0 0.5rem; }
+  .section-head h3 { margin: 0; font-size: 1.05rem; }
+  .applybar { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin: 0.8rem 0 0.4rem; }
+  .applybar .btn.primary { width: auto; padding-inline: 1.2rem; }
+  .ok-text { color: var(--ok); } .err-text { color: var(--err); }
   .pkg { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
          padding: 1.1rem 1.25rem; margin-bottom: 1rem; max-width: 46rem; }
   .pkg fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
@@ -342,9 +353,11 @@ function suggestOut() {
 // ---- running ----
 async function run(kind, body) {
   showError(""); $("run").disabled = true;
-  const pkgBtn = document.querySelector("#make"); if (pkgBtn) pkgBtn.disabled = true;
+  const actions = [...document.querySelectorAll("button.act")];
+  actions.forEach((b) => { b.disabled = true; });
+  const verb = { check: "Checking", package: "Packaging", fixes: "Finding fixes", apply: "Applying fixes" }[kind];
   $("progress").hidden = false; $("log").textContent = "";
-  $("status").textContent = kind === "check" ? "Checking ..." : "Packaging ...";
+  $("status").textContent = `${verb} ...`;
   try {
     let job = await api(`/api/run/${kind}`, body);
     while (job.status === "running") {
@@ -352,20 +365,20 @@ async function run(kind, body) {
       job = await api(`/api/jobs/${job.id}`);
       $("log").textContent = job.log.join("\n");
       $("log").scrollTop = $("log").scrollHeight;
-      $("status").textContent = `${kind === "check" ? "Checking" : "Packaging"} ... ${job.seconds}s`;
+      $("status").textContent = `${verb} ... ${job.seconds}s`;
     }
     if (job.status === "failed") throw new Error(job.error);
     $("status").textContent = `Finished in ${job.seconds}s`;
     return job.result;
   } catch (e) { showError(e.message); $("status").textContent = "Stopped"; return null; }
-  finally { $("run").disabled = false; if (pkgBtn) pkgBtn.disabled = false; }
+  finally { $("run").disabled = false; actions.forEach((b) => { b.disabled = false; }); }
 }
 
 $("slip").addEventListener("submit", async (e) => {
   e.preventDefault();
   const result = await run("check", { folder: $("folder").value.trim(), out: $("out").value.trim(),
     spec: $("spec").value.trim(), sheet: $("sheet").value.trim(), map_path: $("map").value.trim() });
-  if (result) { state.result = result; state.pkg = null; state.fresh = true; render(); }
+  if (result) { state.result = result; state.pkg = null; state.fixes = null; state.fresh = true; render(); }
 });
 
 // ---- the report ----
@@ -418,6 +431,8 @@ function render() {
     ["problems", "Problems", r.issues_total],
     ["metadata", "Metadata", r.matched ? meta : null],
     ["duplicates", "Duplicates", r.duplicate_groups],
+    ["fixes", "Fixes", state.fixes ? state.fixes.fixes.filter((f) => f.status === "ready").length : null],
+    ["history", "History", r.history.length || null],
     ["package", "Package", null],
   ];
   const bar = h("div", { class: "tabs", role: "tablist" });
@@ -428,7 +443,8 @@ function render() {
   rep.append(bar);
   const panel = h("div", { role: "tabpanel" });
   rep.append(panel);
-  ({ problems, metadata, duplicates, package: packagePanel })[state.tab](panel, r);
+  ({ problems, metadata, duplicates, fixes: fixesPanel, history: historyPanel,
+     package: packagePanel })[state.tab](panel, r);
 }
 
 function fileDetail(path, r) {
@@ -531,6 +547,102 @@ function duplicates(panel, r) {
       h("td", { class: "num muted" }, bytes(d.size))))))));
 }
 
+const FIX_NAMES = { quarantine: "Set aside", rename: "Rename", move: "Move", rewrap: "Rewrap" };
+
+function fixesPanel(panel, r) {
+  const sheet = $("sheet").value.trim(), map = $("map").value.trim(), spec = $("spec").value.trim();
+  panel.append(h("p", { class: "note" }, "Fixes the app can make safely, and what to do about the rest. Nothing changes until you apply. A file that's replaced or set aside goes to the _removed folder in the batch, never deleted, and every change is recorded in History."));
+  const find = h("button", { class: "btn act", type: "button", onclick: async () => {
+    const res = await run("fixes", { folder: r.folder, out: r.out, spec, sheet, map_path: map });
+    if (res) { state.fixes = res; render(); }
+  } }, state.fixes ? "Look again" : "Find fixes");
+  panel.append(find);
+  const fx = state.fixes;
+  if (!fx) return;
+  const ready = fx.fixes.filter((f) => f.status === "ready");
+  const tool = fx.fixes.filter((f) => f.status === "needs a tool");
+  const hand = fx.fixes.filter((f) => f.status === "by hand");
+  if (!fx.fixes.length) { panel.append(h("p", { class: "note" }, "Nothing to fix.")); return; }
+
+  if (ready.length) {
+    const boxes = [];
+    const count = h("span", { class: "muted num" });
+    const apply = h("button", { class: "btn primary act", type: "button" });
+    const update = () => {
+      const n = boxes.filter((b) => b.checked).length;
+      apply.textContent = `Apply ${plural(n, "fix", "fixes")}`; apply.disabled = n === 0;
+      count.textContent = `${fmt(n)} of ${fmt(boxes.length)} chosen`;
+    };
+    const rows = ready.map((f) => {
+      const box = h("input", { type: "checkbox", checked: true, "aria-label": `${FIX_NAMES[f.fix]} ${f.path}`,
+        onchange: update });
+      box.dataset.id = f.id; boxes.push(box);
+      return h("tr", {}, h("td", { class: "tick" }, box), h("td", { class: "what" }, FIX_NAMES[f.fix] || f.fix),
+        h("td", { class: "path" }, f.path), h("td", { class: "path" }, f.target || "_removed/"),
+        h("td", {}, f.why));
+    });
+    apply.addEventListener("click", async () => {
+      const ids = boxes.filter((b) => b.checked).map((b) => b.dataset.id);
+      const res = await run("apply", { folder: r.folder, out: r.out, spec, sheet, map_path: map, ids });
+      if (!res) return;
+      if (res.check) { state.result = res.check; }
+      if (res.applied.sheet) { $("sheet").value = res.applied.sheet; showEnd($("sheet")); }
+      state.applied = res.applied; state.fixes = null; state.tab = "history"; state.fresh = true;
+      render();
+    });
+    panel.append(
+      h("div", { class: "section-head" }, h("h3", {}, "Ready to fix"), h("span", { class: "muted" },
+        "Each is checked after it's made: a renamed file is the same file; a rewrapped one has identical video and sound.")),
+      h("div", { class: "group fixlist" }, h("table", {},
+        h("thead", {}, h("tr", {}, h("th", {}, h("input", { type: "checkbox", checked: true,
+          "aria-label": "Choose all", onchange: (e) => { boxes.forEach((b) => { b.checked = e.target.checked; }); update(); } })),
+          h("th", {}, "Fix"), h("th", {}, "File"), h("th", {}, "Becomes"), h("th", {}, "Why"))),
+        h("tbody", {}, rows))),
+      h("div", { class: "applybar" }, apply, count,
+        h("span", { class: "muted" }, sheet ? "Renamed files are corrected in a copy of the metadata sheet." : "")));
+    update();
+  }
+  if (tool.length) panel.append(
+    h("div", { class: "section-head" }, h("h3", {}, "Needs a tool"), h("span", { class: "muted" },
+      "Install the tool and look again, or run the command yourself in the file's folder.")),
+    h("div", { class: "group" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "File"),
+      h("th", {}, "Command"), h("th", {}, "Why"))),
+      h("tbody", {}, tool.map((f) => h("tr", {}, h("td", { class: "path" }, f.path),
+        h("td", {}, h("code", { class: "cmd" }, f.command)), h("td", {}, f.why)))))));
+  if (hand.length) panel.append(
+    h("div", { class: "section-head" }, h("h3", {}, "To do by hand"), h("span", { class: "muted" },
+      "No tool should do these: the result would pass the check without being right.")),
+    h("div", { class: "group" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "File"),
+      h("th", {}, "What to do"))),
+      h("tbody", {}, hand.map((f) => h("tr", {}, h("td", { class: "path" }, f.path), h("td", {}, f.why)))))));
+}
+
+const EVENT_NAMES = { "filename change": "Renamed or moved", migration: "Rewrapped",
+  quarantine: "Set aside", "metadata modification": "Sheet corrected" };
+
+function historyPanel(panel, r) {
+  const a = state.applied; state.applied = null;
+  if (a) panel.append(h("section", { class: `verdict ${a.failed ? "warn" : "ok"} fresh` },
+    h("h2", {}, `${plural(a.done, "fix", "fixes")} made${a.failed ? `, ${fmt(a.failed)} failed` : ""}`),
+    h("p", {}, "The batch was checked again; the results above are up to date.",
+      a.sheet ? h("span", {}, " The metadata sheet with the new names is ", h("span", { class: "path" }, a.sheet),
+        ", and it's now the sheet the app uses.") : null)));
+  if (!r.history.length) {
+    panel.append(h("p", { class: "note" }, "No changes yet. Fixes you apply are recorded here, in history.csv in the results folder, and go into each package's METS as PREMIS events."));
+    return;
+  }
+  panel.append(h("p", { class: "note" }, "Every change made to the batch, newest first. Kept in history.csv in the results folder, and written into each package's METS as PREMIS events."));
+  panel.append(h("div", { class: "group" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {}, "When"), h("th", {}, "What"), h("th", {}, "File"),
+      h("th", {}, "Now"), h("th", {}, "Result"))),
+    h("tbody", {}, [...r.history].reverse().map((e) => h("tr", {},
+      h("td", { class: "num muted" }, (e.when || "").replace("T", " ").replace("+00:00", " UTC")),
+      h("td", {}, EVENT_NAMES[e.type] || e.type),
+      h("td", { class: "path" }, e.path), h("td", { class: "path" }, e.new_path),
+      h("td", { class: e.outcome === "success" ? "" : "err-text" }, e.detail, " ",
+        h("span", { class: "muted" }, `(${e.program}, approved by ${e.approved_by})`))))))));
+}
+
 function packagePanel(panel, r) {
   const sheet = $("sheet").value.trim(), map = $("map").value.trim();
   if (!sheet || !map) {
@@ -554,7 +666,7 @@ function packagePanel(panel, r) {
     h("div", { class: "field" }, h("label", { for: "base" }, "Web address the packages will be served from"),
       h("p", { class: "hint" }, "For the manifests. Leave it empty to fill in later; a placeholder is used."),
       h("div", { class: "pick" }, h("input", { id: "base", placeholder: "https://files.example.org/batch07/" }))),
-    h("button", { class: "btn primary", id: "make", type: "submit" }, "Make packages"));
+    h("button", { class: "btn primary act", id: "make", type: "submit" }, "Make packages"));
   panel.append(form);
   const p = state.pkg;
   if (!p) return;

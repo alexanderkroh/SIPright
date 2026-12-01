@@ -152,3 +152,30 @@ def test_the_examples_are_found_installed_or_not(tmp_path, monkeypatch):
     (tmp_path / "pkg/examples/maps/meap-example.yaml").write_text("files: File Name\n")
     assert appmod.example("maps", "meap-example.yaml").parent.name == "maps"
     assert appmod.example("specs", "meap-example.yaml") is None
+
+
+def test_fixes_through_the_page(app, delivery, tmp_path, needs_ffmpeg):
+    from conftest import make_sheet
+
+    sheet = make_sheet(tmp_path / "metadata.csv")
+    d = call(app, "/api/defaults")[1]
+    out = tmp_path / "results"
+    base = {"folder": str(delivery), "out": str(out), "spec": d["spec"], "sheet": str(sheet),
+            "map_path": d["map"]}  # fmt: skip
+    # Fixes are worked out from a check's inventory
+    job = wait(app, call(app, "/api/run/fixes", base)[1])
+    assert job["status"] == "failed" and "Check the batch first" in job["error"]
+    first = wait(app, call(app, "/api/run/check", base)[1])["result"]
+    assert first["history"] == []
+    job = wait(app, call(app, "/api/run/fixes", base)[1])
+    assert job["status"] == "done", job["error"]
+    ready = [f for f in job["result"]["fixes"] if f["status"] == "ready"]
+    assert len(ready) == 7 and job["result"]["tools"]["ffmpeg"]
+    assert wait(app, call(app, "/api/run/apply", {**base, "ids": []})[1])["status"] == "failed"
+    job = wait(app, call(app, "/api/run/apply", {**base, "ids": [f["id"] for f in ready]})[1])
+    assert job["status"] == "done", job["error"]
+    assert job["result"]["applied"]["done"] == 7
+    again = job["result"]["check"]  # checked again after fixing
+    assert again["severities"]["error"] < first["severities"]["error"]
+    assert again["duplicate_groups"] == 0 and len(again["history"]) == 8
+    assert (delivery / "_removed/.DS_Store").is_file()

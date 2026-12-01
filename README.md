@@ -15,6 +15,7 @@ without asking twice.
 | `dupes` | Files with identical contents, grouped, with a suggestion of which copy to keep | `duplicates.csv` |
 | `match` | The inventory against a metadata spreadsheet (CSV or Excel): files no row describes, rows whose files aren't there, file counts that don't agree, multi-page objects with missing or badly numbered pages | `orphans.csv` |
 | `apply` | Carries out decisions someone wrote in a CSV (remove, move, rename): a dry run unless you say `--do`; removals go to a quarantine folder; every action logged | a log CSV |
+| `fix` | Fixes for what `check` found: renames, clutter and copies set aside, misfiled files moved, FFV1 rewrapped into `.mkv`, each verified; what needs a tool, with the command; and what only a person should do. Every change recorded as a PREMIS event | `fixes.csv`, `history.csv` |
 | `package` | Objects for the Merritt repository: each with its files, METS (identifier, MIME types, checksums, order), MODS from the spreadsheet and Merritt's `mrt-erc.txt`, as zips or as object manifests Merritt checks file by file, plus batch manifests within Merritt's limits | `packages/` |
 | `app` | All of the steps from a page in your browser, running on your own computer | the same files |
 
@@ -39,9 +40,9 @@ backlog-kit app
 
 opens a page, running on your own computer, where you pick a batch folder and its metadata
 sheet and see whether it's ready: problems grouped by rule, files without metadata, duplicates,
-and packaging for Merritt. It writes the same CSVs as the commands below, so the two can be
-used together. Nothing leaves your computer, and nothing in the batch is changed. See
-[docs/app.md](docs/app.md).
+fixes to approve and the history of changes, and packaging for Merritt. It writes the same CSVs as the commands below, so the two can be
+used together. Nothing leaves your computer, and nothing in the batch is changed unless you
+approve a fix. See [docs/app.md](docs/app.md) and [docs/fix.md](docs/fix.md).
 
 ![The app after checking a sample batch: a verdict saying 13 errors and 17 metadata problems to fix, and problems grouped by rule, with one file opened to show what was read from it](docs/images/app.png)
 
@@ -140,7 +141,7 @@ and as Excel) with a row whose file was never scanned. Each step is run against 
 
 ## Status
 
-Version 0.4, a working sample. `specs/meap-example.yaml` and `maps/meap-example.yaml` are
+Version 0.5, a working sample. `specs/meap-example.yaml` and `maps/meap-example.yaml` are
 examples written from the Modern Endangered Archives Program's guides for grantees (the
 Digital Projects Guide, the print/image, audio and video digitization guides, the Metadata
 Handbook and the Metadata Template) and the Merritt repository's guidelines for digital
