@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "backlog-kit"
-version = "0.6.0"
+version = "0.6.1"
 description = "Small, documented scripts for getting a digital backlog under control: inventory, spec checks, duplicates and orphans, reviewed actions, and preservation packages."
 readme = "README.md"
 requires-python = ">=3.10"
