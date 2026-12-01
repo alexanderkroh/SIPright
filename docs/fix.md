@@ -43,6 +43,15 @@ button for them, and says what to do instead:
 - **A missing colour profile** can't be guessed: assign the one the scanner used.
 - **Folders, access copies, Broadcast WAV descriptions:** what to do, and with which tool.
 
+**Replace with**, on a by-hand problem with a file's content (resolution, format, profile,
+sound), brings in a new file: the rescan or new transfer, wherever it is. You give the name it
+should have in the batch, what was done (scanned or transferred again, edited, converted), a
+sentence on how, and the equipment or software. The original goes to `_removed/`, the new file
+is copied in and checked against its source, the batch is checked again, and both are
+recorded: the original set aside (by the app) and the new file (as you reported it). A new name
+is corrected in the copy of the metadata sheet. See [baseline](baseline.md) for recording
+changes made outside the app.
+
 When a fix is possible but its tool isn't installed (FFmpeg, for a rewrap), the fix is
 listed as needing a tool, with the exact command to run and how to install the tool.
 
@@ -76,6 +85,7 @@ or in the app's results folder) as a PREMIS event:
 | `program` | what made the change (backlog-kit, or FFmpeg with its version) |
 | `approved_by` | the person who approved it (the computer's user name) |
 | `outcome`, `detail` | success or failure, and how it was checked |
+| `basis` | how it's known: `verified` (made and checked by backlog-kit), `reported` (a person said what they did), `observed` (seen, not described) |
 
 `package` writes each object's events into its METS, as PREMIS 3 events in `digiprovMD`
 sections linked from the files they concern, following a file back through its earlier

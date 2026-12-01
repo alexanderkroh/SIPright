@@ -22,7 +22,9 @@ Keep the terminal window open while you use the page; press Ctrl+C there to stop
 - **Save results in**: where the CSVs go. It starts as a folder named after the batch, under
   `backlog-kit` in your home folder.
 
-**Check batch** runs `inventory`, `check`, `dupes` and (with a sheet) `match`, and shows:
+**Check batch** runs `inventory`, `check`, `dupes` and (with a sheet) `match`, and compares
+the batch with its baseline. Tick **Read every file again** to re-read every file, not just
+new and changed ones (do it once before submitting). It shows:
 - a verdict: ready, ready with warnings to look at, or not ready, with the number of things
   to fix;
 - **Problems**: everything that doesn't meet the specifications, grouped by rule, errors
@@ -38,6 +40,9 @@ Keep the terminal window open while you use the page; press Ctrl+C there to stop
   moved, FFV1 rewrapped into `.mkv`), each with a box to tick; what needs a tool, with the
   command; and what only a person should do. Apply makes the ticked fixes, checks each one,
   then checks the batch again. See [fix](fix.md).
+- **Changes**: the batch's baseline (set at the first check), every change since it, and
+  whether the history accounts for each. Describe what was done by hand, read every file
+  again, or set a new baseline. See [baseline](baseline.md).
 - **History**: every change made to the batch, with the program, who approved it and how it
   was checked, as recorded in `history.csv`.
 - **Package**: zips or object manifests for Merritt, as `backlog-kit package` makes them,

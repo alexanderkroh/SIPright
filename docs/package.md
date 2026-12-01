@@ -18,9 +18,13 @@ backlog-kit package FOLDER --metadata sheet.xlsx --map maps/meap-example.yaml \
   - a structural map in order: as the spreadsheet lists the files, a multi-page object's
     pages by number, and companion files after the file that brought them
   - the descriptive metadata as MODS
-  - what was done to the files, if `fix` changed any: PREMIS 3 events (renames, rewraps,
-    files set aside), each linked from the files it concerns, read from `history.csv`
-    beside the inventory (or `history=` in Python)
+  - what was done to the files: PREMIS 3 events (renames, rewraps, files set aside,
+    rescans and edits people described), each linked from the files it concerns, read from
+    `history.csv` beside the inventory (or `history=` in Python)
+
+With a [baseline](baseline.md) beside the inventory, `package` also writes
+`reconciliation.csv` (every change since the baseline, and how it's accounted for), and warns
+if any aren't recorded.
 - **`mods.xml`**: the same MODS on its own
 - **`mrt-erc.txt`**: Merritt's own who/what/when/where. Merritt preserves METS and MODS but
   doesn't search them; this is what makes the object findable. Its values take precedence

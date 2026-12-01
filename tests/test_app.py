@@ -166,7 +166,10 @@ def test_fixes_through_the_page(app, delivery, tmp_path, needs_ffmpeg):
     job = wait(app, call(app, "/api/run/fixes", base)[1])
     assert job["status"] == "failed" and "Check the batch first" in job["error"]
     first = wait(app, call(app, "/api/run/check", base)[1])["result"]
-    assert first["history"] == []
+    # The first check sets the baseline, and records it
+    assert [e["type"] for e in first["history"]] == ["message digest calculation"]
+    assert first["baseline"]["meta"]["note"] == "set automatically at the first check"
+    assert first["baseline"]["total"] == 0
     job = wait(app, call(app, "/api/run/fixes", base)[1])
     assert job["status"] == "done", job["error"]
     ready = [f for f in job["result"]["fixes"] if f["status"] == "ready"]
@@ -177,5 +180,51 @@ def test_fixes_through_the_page(app, delivery, tmp_path, needs_ffmpeg):
     assert job["result"]["applied"]["done"] == 7
     again = job["result"]["check"]  # checked again after fixing
     assert again["severities"]["error"] < first["severities"]["error"]
-    assert again["duplicate_groups"] == 0 and len(again["history"]) == 8
+    assert again["duplicate_groups"] == 0 and len(again["history"]) == 9
+    # Every change since the baseline is accounted for: the app made and checked them all
+    assert again["baseline"]["total"] > 0
+    assert again["baseline"]["counts"]["unrecorded"] == 0
+    assert again["baseline"]["counts"]["verified"] == again["baseline"]["total"]
     assert (delivery / "_removed/.DS_Store").is_file()
+
+
+def test_baseline_record_and_replace_through_the_page(app, delivery, tmp_path):
+    import os
+
+    from conftest import _tif, make_sheet
+
+    sheet = make_sheet(tmp_path / "metadata.csv")
+    d = call(app, "/api/defaults")[1]
+    out = tmp_path / "results"
+    base = {"folder": str(delivery), "out": str(out), "spec": d["spec"], "sheet": str(sheet),
+            "map_path": d["map"]}  # fmt: skip
+    wait(app, call(app, "/api/run/check", base)[1])
+    os.rename(delivery / "meap1234_ph_0001.tif", delivery / "meap1234_ph_0001a.tif")
+    r = wait(app, call(app, "/api/run/check", base)[1])["result"]
+    (change,) = r["baseline"]["changes"]
+    assert change["kind"] == "renamed" and change["status"] == "unrecorded"
+    job = wait(app, call(app, "/api/run/record", {**base, "changes": [
+        {"id": change["id"], "type": "filename change", "description": "Fixed a typo",
+         "program": "Finder"}]})[1])  # fmt: skip
+    assert job["status"] == "done", job["error"]
+    assert job["result"]["baseline"]["counts"]["reported"] == 1
+    # Replace a scan with a rescan from elsewhere
+    rescan = tmp_path / "rescans/meap1234_ph_0002.tif"
+    _tif(rescan, dpi=600)
+    job = wait(app, call(app, "/api/run/replace", {**base, "path": "Old Scans/meap1234_ph_0002.tif",
+               "new_file": str(rescan), "description": "Rescanned at 600 dpi",
+               "program": "Epson 12000XL"})[1])  # fmt: skip
+    assert job["status"] == "done", job["error"]
+    changes = job["result"]["check"]["baseline"]["changes"]
+    assert {c["status"] for c in changes} == {"reported"} and len(changes) == 2
+    assert not any(i["path"] == "Old Scans/meap1234_ph_0002.tif" and i["rule"] == "dpi"
+                   for i in job["result"]["check"]["issues"])  # the rescan passes  # fmt: skip
+    # A full verification is recorded; a new baseline needs a reason
+    full = wait(app, call(app, "/api/run/check", {**base, "full": True})[1])["result"]
+    assert full["full"] and full["history"][-1]["type"] == "fixity check"
+    assert (
+        wait(app, call(app, "/api/run/baseline", {**base, "reason": ""})[1])["status"] == "failed"
+    )
+    job = wait(app, call(app, "/api/run/baseline", {**base, "reason": "rescans accepted"})[1])
+    assert job["status"] == "done" and job["result"]["baseline"]["total"] == 0
+    assert job["result"]["baseline"]["meta"]["reason"] == "rescans accepted"

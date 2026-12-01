@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from backlog_kit import __version__, check, csvio, dupes, fixes, inventory, match, package
+from backlog_kit import __version__, baseline, check, csvio, dupes, fixes, inventory, match, package
 
 HERE = Path(__file__).resolve().parent
 LIMIT = 20_000  # rows sent to the page per table; the CSV has the rest
@@ -74,8 +74,11 @@ def _rows(path: Path, limit: int = LIMIT) -> tuple[list[dict], int]:
     return rows[:limit], len(rows)
 
 
-def run_check(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_path: str = ""):
-    """inventory, check, dupes and (with a sheet) match, into the output folder."""
+def run_check(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_path: str = "",
+              full: bool = False):  # fmt: skip
+    """inventory, check, dupes and (with a sheet) match, into the output folder; and the batch
+    against its baseline (set at the first check). ``full`` reads every file again rather than
+    reusing checksums of files whose size and date haven't changed."""
     root, out_dir = Path(folder).expanduser(), Path(out).expanduser()
     if not root.is_dir():
         raise ValueError(f"There's no folder at {root}")
@@ -83,11 +86,11 @@ def run_check(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_p
         raise ValueError(f"There's no spec at {spec}")
     out_dir.mkdir(parents=True, exist_ok=True)
     inv = out_dir / "inventory.csv"
-    previous = inv if inv.is_file() else None
+    previous = inv if inv.is_file() and not full else None
     if previous:  # checksums of unchanged files are reused, so a second check is quick
         previous = out_dir / "inventory.previous.csv"
         inv.replace(previous)
-    job.log("Taking an inventory of", root)
+    job.log("Reading every file again" if full else "Taking an inventory of", root)
     files = inventory.run(root, inv, previous=previous, md5=True, log=job.log)
     job.log("Checking against", Path(spec).name)
     counts = check.run(inv, Path(spec).expanduser(), out_dir / "issues.csv", log=job.log)
@@ -102,6 +105,15 @@ def run_check(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_p
         orphans = match.run(inv, Path(sheet).expanduser(), out=out_dir / "orphans.csv",
                             map_path=Path(map_path).expanduser() if map_path else None,
                             column=None if map_path else "File Name", log=job.log)  # fmt: skip
+    history = out_dir / "history.csv"
+    if baseline.load(out_dir)[0] is None:
+        job.log("Setting the baseline: the batch as it is now")
+        baseline.establish(inv, out_dir, note="set automatically at the first check",
+                           history=history, log=job.log)  # fmt: skip
+    state = baseline.reconcile(out_dir, inv, history, csvio.read(out_dir / "issues.csv"))
+    if full:
+        baseline.verified(out_dir, state, history)
+        state["meta"] = baseline.load(out_dir)[1]
     inv_rows = csvio.read(inv)
     kinds: dict[str, dict] = {}
     for r in inv_rows:
@@ -129,6 +141,8 @@ def run_check(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_p
         "orphans": orphan_rows,
         "orphans_total": n_orphans,
         "history": _rows(out_dir / "history.csv")[0],
+        "baseline": state,
+        "full": full,
     }
 
 
@@ -174,7 +188,55 @@ def run_apply(job: Job, folder: str, out: str, spec: str, ids: list, sheet: str 
     return {"applied": {k: v for k, v in done.items() if k != "renamed"}, "check": again}
 
 
-TASKS = {"check": run_check, "package": run_package, "fixes": run_fixes, "apply": run_apply}
+def run_record(job: Job, folder: str, out: str, spec: str, changes: list, sheet: str = "",
+               map_path: str = ""):  # fmt: skip
+    """Changes made by hand, described (or not), into the history; then the batch again."""
+    out_dir = Path(out).expanduser()
+    inv = out_dir / "inventory.csv"
+    state = baseline.reconcile(out_dir, inv, out_dir / "history.csv",
+                               csvio.read(out_dir / "issues.csv"))  # fmt: skip
+    if state is None:
+        raise ValueError("There's no baseline yet: check the batch first.")
+    said = {str(c.get("id")): c for c in changes}
+    chosen = []
+    for ch in state["changes"]:
+        if ch["status"] == "unrecorded" and ch["id"] in said:
+            c = said[ch["id"]]
+            chosen.append({**ch, "type": c.get("type") or ch["suggested"],
+                           "description": c.get("description", ""),
+                           "program": c.get("program", "")})  # fmt: skip
+    n = baseline.record(chosen, out_dir / "history.csv")
+    job.log(f"{n} change{'s' if n != 1 else ''} recorded")
+    return run_check(job, folder, out, spec, sheet, map_path)
+
+
+def run_baseline(job: Job, folder: str, out: str, spec: str, reason: str, note: str = "",
+                 sheet: str = "", map_path: str = ""):  # fmt: skip
+    """A new baseline from the batch as it is now, for a reason; then the batch again."""
+    out_dir = Path(out).expanduser()
+    if not (out_dir / "inventory.csv").is_file():
+        raise ValueError("Check the batch first.")
+    baseline.establish(out_dir / "inventory.csv", out_dir, note=note, reason=reason,
+                       history=out_dir / "history.csv", log=job.log)  # fmt: skip
+    return run_check(job, folder, out, spec, sheet, map_path)
+
+
+def run_replace(job: Job, folder: str, out: str, spec: str, path: str, new_file: str,
+                description: str, target: str = "", type: str = "capture", program: str = "",
+                sheet: str = "", map_path: str = ""):  # fmt: skip
+    """A file replaced by a new one (a rescan, say), recorded; then the batch again."""
+    out_dir = Path(out).expanduser()
+    done = fixes.replace(Path(folder).expanduser(), path, new_file, out_dir / "history.csv",
+                         target=target, type_=type, description=description, program=program,
+                         sheet=Path(sheet).expanduser() if sheet else None,
+                         map_path=Path(map_path).expanduser() if map_path else None,
+                         out_dir=out_dir, log=job.log)  # fmt: skip
+    again = run_check(job, folder, out, spec, done["sheet"] or sheet, map_path)
+    return {"replaced": done, "check": again}
+
+
+TASKS = {"check": run_check, "package": run_package, "fixes": run_fixes, "apply": run_apply,
+         "record": run_record, "baseline": run_baseline, "replace": run_replace}  # fmt: skip
 
 
 def browse(path: str, want: str) -> dict:
@@ -188,6 +250,7 @@ def browse(path: str, want: str) -> dict:
     if not p.is_dir():
         raise ValueError(f"There's no folder at {p}")
     exts = {"sheet": SHEETS, "config": CONFIGS}.get(want, set())
+    every = want == "any"
     dirs, files = [], []
     try:
         entries = sorted(p.iterdir(), key=lambda e: e.name.lower())
@@ -199,7 +262,7 @@ def browse(path: str, want: str) -> dict:
         try:
             if e.is_dir():
                 dirs.append(e.name)
-            elif e.suffix.lower() in exts:
+            elif every or e.suffix.lower() in exts:
                 files.append(e.name)
         except OSError:
             continue
