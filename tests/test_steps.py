@@ -79,6 +79,17 @@ def test_check_against_the_spec(delivery, tmp_path, needs_ffmpeg):
     assert (".DS_Store", "system file") in issues
     # names and folders
     assert ("Copy of meap1234_ph_0001.tif", "file name", "error") in found
+    # What's expected is said in plain words, not as a pattern or a list of codec names
+    expected = {(r["path"], r["rule"]): r["expected"] for r in rows}
+    assert expected[("Copy of meap1234_ph_0001.tif", "file name")].startswith(
+        "lowercase letters, numbers and underscores"
+    )
+    assert expected[("Old Scans/meap1234_ph_0002.tif", "folder name")].startswith("letters,")
+    assert expected[("video/meap1234_reel_002.mov", "video_codec")] == (
+        "uncompressed video (or FFV1 in an .mkv)"
+    )
+    assert expected[("audio/meap1234_tasc_001_b.wav", "sample_rate")] == "96 kHz"
+    assert not any(e.startswith("^") or " or yuv" in e for e in expected.values())
     assert ("MEAP1234_ph_0004.TIF", "file name", "error") in found
     assert ("Old Scans/meap1234_ph_0002.tif", "folder name", "error") in found
     assert ("box1/folder2/meap1234_ph_0009.tif", "folder depth", "error") in found
@@ -116,6 +127,7 @@ def test_an_old_style_filenames_rule_still_works(tmp_path):
     spec = {"filenames": {"pattern": r"^[A-Za-z0-9._-]+$", "severity": "warning"}}
     (issue,) = check.issues(rows, spec)
     assert issue["rule"] in ("file name", "folder name") and issue["found"] == "Bad Folder"
+    assert issue["expected"] == r"a name matching ^[A-Za-z0-9._-]+$"  # no plain words given
 
 
 def test_duplicates_suggest_the_original(delivery, tmp_path):

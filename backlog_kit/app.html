@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>backlog-kit</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --page: #edf0f1; --panel: #ffffff; --ink: #1d272d; --slate: #5a6872; --line: #d5dbde;
+    --act: #284b7a; --act-ink: #ffffff; --soft: #e3e8eb;
+    --err: #b42318; --err-bg: #fbeceb; --warn: #9a6200; --warn-bg: #fbf1df;
+    --ok: #2e6a4d; --ok-bg: #e6f1eb;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { font: 15px/1.5 var(--sans); color: var(--ink); background: var(--page); }
+  body { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--act); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .path { font-family: var(--mono); font-size: 0.86rem; word-break: break-all; }
+  .muted { color: var(--slate); }
+
+  .top { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.9rem 1.5rem;
+         border-bottom: 1px solid var(--line); background: var(--panel); }
+  .top b { font-size: 1rem; letter-spacing: 0.01em; }
+  .top span { color: var(--slate); font-size: 0.85rem; }
+
+  .layout { display: grid; grid-template-columns: minmax(19rem, 24rem) 1fr; gap: 1.5rem;
+            padding: 1.5rem; max-width: 92rem; margin: 0 auto; align-items: start; }
+  @media (max-width: 60rem) { .layout { grid-template-columns: 1fr; } }
+
+  /* The batch slip: what's being checked */
+  .slip { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+          padding: 1.25rem; position: sticky; top: 1rem; }
+  .slip h1 { font-size: 1.15rem; margin: 0 0 1rem; }
+  @media (max-width: 60rem) { .slip { position: static; } }
+  .field { margin-bottom: 1rem; }
+  .field label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.25rem; }
+  .field .hint { font-size: 0.82rem; color: var(--slate); margin: 0.15rem 0 0.35rem; }
+  .pick { display: flex; gap: 0.4rem; align-items: stretch; }
+  .pick input { flex: 1; min-width: 0; padding: 0.45rem 0.55rem; border: 1px solid var(--line);
+                border-radius: 4px; background: #fafbfb; font-family: var(--mono);
+                font-size: 0.82rem; }
+  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 4px;
+         padding: 0.45rem 0.8rem; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--soft); }
+  .btn.primary { background: var(--act); color: var(--act-ink); border-color: var(--act);
+                 font-weight: 600; width: 100%; padding: 0.65rem; }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn:disabled { opacity: 0.55; cursor: default; }
+  .btn.quiet { border-color: transparent; color: var(--act); padding-inline: 0.4rem; }
+
+  .progress { margin-top: 1rem; font-size: 0.82rem; }
+  .progress pre { font-family: var(--mono); font-size: 0.78rem; background: #f5f7f8;
+                  border: 1px solid var(--line); border-radius: 4px; padding: 0.6rem;
+                  max-height: 12rem; overflow: auto; white-space: pre-wrap; margin: 0.4rem 0 0; }
+  .error-box { color: var(--err); background: var(--err-bg); border-radius: 4px;
+               padding: 0.6rem 0.75rem; margin-top: 0.75rem; font-size: 0.9rem; }
+
+  /* The report */
+  .report { min-width: 0; }
+  .empty { background: var(--panel); border: 1px dashed var(--line); border-radius: 6px;
+           padding: 2.5rem 2rem; max-width: 40rem; }
+  .empty h2 { margin: 0 0 0.5rem; font-size: 1.3rem; }
+  .empty p { margin: 0.4rem 0; color: var(--slate); max-width: 34rem; }
+
+  .verdict { border-left: 8px solid var(--slate); padding: 0.2rem 0 0.2rem 1.1rem;
+             margin-bottom: 1.25rem; }
+  .verdict h2 { font-size: clamp(1.6rem, 3vw, 2.3rem); line-height: 1.15; margin: 0;
+                font-weight: 700; letter-spacing: -0.01em; }
+  .verdict p { margin: 0.45rem 0 0; color: var(--slate); }
+  .verdict.err { border-color: var(--err); } .verdict.err h2 { color: var(--err); }
+  .verdict.warn { border-color: var(--warn); } .verdict.warn h2 { color: var(--warn); }
+  .verdict.ok { border-color: var(--ok); } .verdict.ok h2 { color: var(--ok); }
+
+  .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem;
+          flex-wrap: wrap; }
+  .tabs button { border: 0; background: none; padding: 0.55rem 0.9rem; cursor: pointer;
+                 border-bottom: 3px solid transparent; margin-bottom: -1px; color: var(--slate); }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--act);
+                                       font-weight: 600; }
+  .count { display: inline-block; min-width: 1.5rem; padding: 0 0.4rem; border-radius: 999px;
+           background: var(--soft); font-size: 0.8rem; text-align: center; margin-left: 0.3rem; }
+
+  .tools { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.9rem; }
+  .tools input[type=search] { padding: 0.4rem 0.6rem; border: 1px solid var(--line);
+                              border-radius: 4px; min-width: 16rem; background: var(--panel); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .seg button { border: 0; background: var(--panel); padding: 0.4rem 0.75rem; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+  .group { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+           margin-bottom: 0.6rem; overflow: hidden; }
+  .group > summary { list-style: none; cursor: pointer; display: grid;
+                     grid-template-columns: 0.4rem 1fr auto; gap: 0.9rem; align-items: center;
+                     padding: 0.7rem 1rem 0.7rem 0; }
+  .group > summary::-webkit-details-marker { display: none; }
+  .group > summary .bar { align-self: stretch; background: var(--slate); }
+  .group.err > summary .bar { background: var(--err); }
+  .group.warn > summary .bar { background: var(--warn); }
+  .group > summary h3 { margin: 0; font-size: 1rem; }
+  .group > summary p { margin: 0.1rem 0 0; font-size: 0.88rem; color: var(--slate); }
+  .group > summary .n { font-size: 0.88rem; color: var(--slate); }
+  .group[open] > summary { border-bottom: 1px solid var(--line); }
+
+  table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 0.45rem 1rem; vertical-align: top; }
+  th { font-weight: 600; color: var(--slate); background: #f7f9f9; }
+  tbody tr + tr td { border-top: 1px solid #edf0f1; }
+  td.path button { all: unset; cursor: pointer; color: var(--act); }
+  td.path button:hover { text-decoration: underline; }
+  td.path button:focus-visible { outline: 3px solid var(--act); }
+  .detail td { background: #f7f9f9; }
+  .props { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+           gap: 0.25rem 1.25rem; margin: 0; }
+  .props div { display: flex; gap: 0.5rem; }
+  .props dt { color: var(--slate); }
+  .props dd { margin: 0; font-family: var(--mono); font-size: 0.82rem; word-break: break-all; }
+
+  .tag { display: inline-block; border-radius: 3px; padding: 0 0.4rem; font-size: 0.8rem; }
+  .tag.keep { background: var(--ok-bg); color: var(--ok); }
+  .tag.remove { background: var(--err-bg); color: var(--err); }
+  .note { font-size: 0.88rem; color: var(--slate); max-width: 46rem; margin: 0 0 1rem; }
+  .more { font-size: 0.85rem; color: var(--slate); padding: 0.6rem 1rem; }
+
+  .pkg { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+         padding: 1.1rem 1.25rem; margin-bottom: 1rem; max-width: 46rem; }
+  .pkg fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+  .pkg legend { font-weight: 600; margin-bottom: 0.4rem; }
+  .choice { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.6rem;
+            padding: 0.5rem 0; align-items: baseline; }
+  .choice span { grid-column: 2; font-size: 0.86rem; color: var(--slate); }
+  .pkg .btn.primary { width: auto; padding-inline: 1.2rem; }
+
+  dialog { border: 1px solid var(--line); border-radius: 8px; padding: 0; width: min(44rem, 94vw);
+           max-height: 86vh; color: var(--ink); }
+  dialog::backdrop { background: rgb(29 39 45 / 0.4); }
+  .dlg-head { padding: 1rem 1.1rem 0.6rem; border-bottom: 1px solid var(--line); }
+  .dlg-head h2 { margin: 0 0 0.6rem; font-size: 1.05rem; }
+  .dlg-head .pick input { background: var(--panel); }
+  .places { display: flex; gap: 0.3rem; flex-wrap: wrap; margin-top: 0.5rem; }
+  .places .btn { font-size: 0.82rem; padding: 0.2rem 0.55rem; }
+  .listing { list-style: none; margin: 0; padding: 0.3rem 0; overflow: auto; max-height: 48vh; }
+  .listing button { all: unset; box-sizing: border-box; display: block; width: 100%;
+                    padding: 0.4rem 1.1rem; cursor: pointer; font-family: var(--mono);
+                    font-size: 0.86rem; }
+  .listing button:hover, .listing button:focus-visible { background: var(--soft); outline: 0; }
+  .listing .dir::before { content: "▸ "; color: var(--slate); }
+  .listing .file { color: var(--act); }
+  .dlg-foot { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.8rem 1.1rem;
+              border-top: 1px solid var(--line); align-items: center; }
+  .dlg-foot .btn.primary { width: auto; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .verdict.fresh { animation: stamp 260ms ease-out; }
+    @keyframes stamp { from { opacity: 0; transform: translateX(-6px); } }
+  }
+</style>
+</head>
+<body>
+<header class="top"><b>backlog-kit</b><span id="version"></span></header>
+
+<div class="layout">
+  <form class="slip" id="slip" autocomplete="off">
+    <h1>Check a batch</h1>
+    <div class="field">
+      <label for="folder">Batch folder</label>
+      <div class="pick"><input id="folder" required placeholder="Choose the folder to check">
+        <button class="btn" type="button" data-pick="folder">Choose</button></div>
+    </div>
+    <div class="field">
+      <label for="sheet">Metadata sheet</label>
+      <p class="hint">Optional. A CSV or Excel file with a row for each object.</p>
+      <div class="pick"><input id="sheet" placeholder="None">
+        <button class="btn" type="button" data-pick="sheet">Choose</button></div>
+    </div>
+    <div class="field">
+      <label for="spec">Specifications</label>
+      <p class="hint">What the files should be. The MEAP example is chosen to begin with.</p>
+      <div class="pick"><input id="spec" required>
+        <button class="btn" type="button" data-pick="spec">Choose</button></div>
+    </div>
+    <div class="field">
+      <label for="map">Column map</label>
+      <p class="hint">Which column of the sheet says what.</p>
+      <div class="pick"><input id="map">
+        <button class="btn" type="button" data-pick="map">Choose</button></div>
+    </div>
+    <div class="field">
+      <label for="out">Save results in</label>
+      <p class="hint">CSV files you can open in a spreadsheet. Nothing in the batch is changed.</p>
+      <div class="pick"><input id="out" required>
+        <button class="btn" type="button" data-pick="out">Choose</button></div>
+    </div>
+    <button class="btn primary" id="run" type="submit">Check batch</button>
+    <div class="progress" id="progress" hidden>
+      <span id="status"></span>
+      <pre id="log" aria-live="polite"></pre>
+    </div>
+    <div class="error-box" id="error" role="alert" hidden></div>
+  </form>
+
+  <main class="report" id="report">
+    <div class="empty">
+      <h2>Choose a batch folder, then check it</h2>
+      <p>The check reads every file and compares it with the specifications: formats,
+        resolution, colour profiles, codecs, names and folders. With a metadata sheet, it also
+        finds files no row describes and rows whose files are missing.</p>
+      <p>A large batch can take a while the first time, since every file is read for its
+        checksum. Checking it again is quicker.</p>
+    </div>
+  </main>
+</div>
+
+<dialog id="picker" aria-labelledby="picker-title">
+  <form method="dialog">
+    <div class="dlg-head">
+      <h2 id="picker-title">Choose a folder</h2>
+      <div class="pick"><input id="pk-path" aria-label="Folder">
+        <button class="btn" type="button" id="pk-go">Go</button></div>
+      <div class="places" id="pk-places"></div>
+    </div>
+    <ul class="listing" id="pk-list"></ul>
+    <div class="dlg-foot">
+      <button class="btn" value="cancel">Cancel</button>
+      <span class="muted" id="pk-msg"></span>
+      <button class="btn primary" type="button" id="pk-choose">Choose this folder</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const state = { defaults: {}, result: null, tab: "problems", severity: "all", query: "",
+                pkg: null, outTouched: false };
+
+// Every value from disk goes in as text, never as HTML.
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const fmt = (n) => Number(n || 0).toLocaleString();
+const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : (many || one + "s")}`;
+function bytes(n) {
+  const u = ["bytes", "KB", "MB", "GB", "TB"]; let i = 0; n = Number(n || 0);
+  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; }
+  return `${i ? n.toFixed(n < 10 ? 1 : 0) : n} ${u[i]}`;
+}
+
+async function api(path, body) {
+  const opts = { headers: { "X-Token": TOKEN } };
+  if (body !== undefined) {
+    opts.method = "POST"; opts.body = JSON.stringify(body);
+    opts.headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `The app answered ${res.status}`);
+  return data;
+}
+
+function showError(msg) { const e = $("error"); e.textContent = msg; e.hidden = !msg; }
+
+// ---- choosing folders and files ----
+const picker = { target: null, want: "", folder: true, path: "" };
+const PICKS = {
+  folder: { title: "Choose the batch folder", folder: true },
+  sheet: { title: "Choose the metadata sheet", want: "sheet" },
+  spec: { title: "Choose the specifications", want: "config" },
+  map: { title: "Choose the column map", want: "config" },
+  out: { title: "Choose where to save results", folder: true },
+};
+async function openPicker(target) {
+  const p = PICKS[target];
+  Object.assign(picker, { target, want: p.want || "", folder: !!p.folder });
+  $("picker-title").textContent = p.title;
+  $("pk-choose").hidden = !picker.folder;
+  const current = $(target).value.trim();
+  await listFolder(current || state.defaults.home);
+  $("picker").showModal();
+}
+async function listFolder(path) {
+  try {
+    const d = await api(`/api/browse?want=${picker.want}&path=${encodeURIComponent(path)}`);
+    picker.path = d.path; $("pk-path").value = d.path; $("pk-msg").textContent = "";
+    const list = $("pk-list"); list.replaceChildren();
+    if (d.parent) list.append(h("li", {}, h("button", { type: "button", class: "dir",
+      onclick: () => listFolder(d.parent) }, "..")));
+    for (const name of d.dirs) list.append(h("li", {}, h("button", { type: "button", class: "dir",
+      onclick: () => listFolder(d.path + (d.path.endsWith(d.sep) ? "" : d.sep) + name) }, name)));
+    if (!picker.folder) for (const name of d.files) list.append(h("li", {}, h("button", {
+      type: "button", class: "file",
+      onclick: () => choose(d.path + (d.path.endsWith(d.sep) ? "" : d.sep) + name) }, name)));
+    if (!d.dirs.length && !(picker.folder ? 0 : d.files.length))
+      list.append(h("li", { class: "more" }, picker.folder ? "No folders in here."
+        : "No folders, and no files of the right kind, in here."));
+    const places = $("pk-places"); places.replaceChildren(
+      h("button", { type: "button", class: "btn", onclick: () => listFolder(d.home) }, "Home"),
+      ...d.drives.map((dr) => h("button", { type: "button", class: "btn",
+        onclick: () => listFolder(dr) }, dr)));
+  } catch (e) { $("pk-msg").textContent = e.message; }
+}
+function showEnd(input) { input.title = input.value; input.scrollLeft = input.scrollWidth; }
+function choose(path) {
+  $(picker.target).value = path; showEnd($(picker.target));
+  if (picker.target === "folder") suggestOut();
+  if (picker.target === "out") state.outTouched = true;
+  $("picker").close();
+}
+$("pk-choose").addEventListener("click", () => choose(picker.path));
+$("pk-go").addEventListener("click", () => listFolder($("pk-path").value));
+$("pk-path").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); listFolder($("pk-path").value); }
+});
+document.querySelectorAll("[data-pick]").forEach((b) =>
+  b.addEventListener("click", () => openPicker(b.dataset.pick)));
+$("out").addEventListener("input", () => { state.outTouched = true; });
+document.querySelectorAll(".pick input").forEach((i) => i.addEventListener("blur", () => showEnd(i)));
+$("folder").addEventListener("change", suggestOut);
+function suggestOut() {
+  if (state.outTouched) return;
+  const name = $("folder").value.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  if (name) { $("out").value = `${state.defaults.out_base}${state.defaults.home.includes("\\") ? "\\" : "/"}${name}`; showEnd($("out")); }
+}
+
+// ---- running ----
+async function run(kind, body) {
+  showError(""); $("run").disabled = true;
+  const pkgBtn = document.querySelector("#make"); if (pkgBtn) pkgBtn.disabled = true;
+  $("progress").hidden = false; $("log").textContent = "";
+  $("status").textContent = kind === "check" ? "Checking ..." : "Packaging ...";
+  try {
+    let job = await api(`/api/run/${kind}`, body);
+    while (job.status === "running") {
+      await new Promise((r) => setTimeout(r, 700));
+      job = await api(`/api/jobs/${job.id}`);
+      $("log").textContent = job.log.join("\n");
+      $("log").scrollTop = $("log").scrollHeight;
+      $("status").textContent = `${kind === "check" ? "Checking" : "Packaging"} ... ${job.seconds}s`;
+    }
+    if (job.status === "failed") throw new Error(job.error);
+    $("status").textContent = `Finished in ${job.seconds}s`;
+    return job.result;
+  } catch (e) { showError(e.message); $("status").textContent = "Stopped"; return null; }
+  finally { $("run").disabled = false; if (pkgBtn) pkgBtn.disabled = false; }
+}
+
+$("slip").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const result = await run("check", { folder: $("folder").value.trim(), out: $("out").value.trim(),
+    spec: $("spec").value.trim(), sheet: $("sheet").value.trim(), map_path: $("map").value.trim() });
+  if (result) { state.result = result; state.pkg = null; state.fresh = true; render(); }
+});
+
+// ---- the report ----
+const STATUS_TEXT = {
+  "no metadata": ["Files no row describes", "On disk, but no row of the sheet names them: undescribed, misnamed, or extra."],
+  "no file": ["Rows whose files aren't there", "Named in the sheet, but not found: missing, misnamed, or never made."],
+  "same name twice": ["Names used by more than one file", "In different folders, so a row can't say which it means."],
+  "file count": ["File counts that don't agree", "The sheet's number of files for the object differs from what's on disk."],
+  "numbering": ["Page numbers to fix", "Gaps, repeats, mixed widths, or no leading zero."],
+  "object folder": ["Object folders with the wrong name", "A multi-page object's folder should have the object's name."],
+};
+// What each rule checks, in words, for the group headings
+const RULES = {
+  extension: "file type", compression: "compression", images_in_file: "images in the file",
+  dpi: "resolution", bit_depth: "bit depth", color_mode: "colour mode",
+  icc_profile: "colour profile", size_mb: "file size", audio_codec: "sound format",
+  bwf: "Broadcast WAV", sample_rate: "sample rate", video_codec: "video format",
+  pixel_format: "colour sampling", bit_rate_mbps: "bit rate", "access copy": "access copy",
+  "system file": "system clutter", unreadable: "unreadable file",
+};
+const ruleName = (r) => RULES[r] || r.replace(/_/g, " ");
+function matchProblems(r) {
+  return Object.values(r.orphan_counts || {}).reduce((a, b) => a + b, 0);
+}
+
+function render() {
+  const r = state.result, rep = $("report"); rep.replaceChildren();
+  const errors = r.severities.error || 0, warnings = r.severities.warning || 0;
+  const meta = matchProblems(r), fixes = errors + meta;
+  const batch = r.folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  let cls = "ok", title = `${batch} is ready to send`;
+  if (fixes) {
+    cls = "err";
+    const parts = [errors && plural(errors, "error"), meta && plural(meta, "metadata problem")]
+      .filter(Boolean);
+    title = `${batch} isn't ready: ${parts.join(" and ")} to fix`;
+  } else if (warnings) { cls = "warn"; title = `${batch} can go, with ${plural(warnings, "warning")} to look at`; }
+  const kinds = Object.entries(r.kinds).sort((a, b) => b[1].files - a[1].files)
+    .map(([k, v]) => `${fmt(v.files)} ${k}`).join(", ");
+  const total = Object.values(r.kinds).reduce((a, v) => a + v.bytes, 0);
+  const fresh = state.fresh ? " fresh" : ""; state.fresh = false;
+  rep.append(h("section", { class: `verdict ${cls}${fresh}` }, h("h2", {}, title),
+    h("p", { class: "num" }, `${plural(r.files, "file")} (${kinds}), ${bytes(total)}. `,
+      `Results saved in `, h("span", { class: "path" }, r.out), " ",
+      h("button", { class: "btn quiet", type: "button",
+        onclick: () => api("/api/reveal", { path: r.out }).catch((e) => showError(e.message)) },
+        "Show folder"))));
+
+  const tabs = [
+    ["problems", "Problems", r.issues_total],
+    ["metadata", "Metadata", r.matched ? meta : null],
+    ["duplicates", "Duplicates", r.duplicate_groups],
+    ["package", "Package", null],
+  ];
+  const bar = h("div", { class: "tabs", role: "tablist" });
+  for (const [id, label, n] of tabs) bar.append(h("button", { type: "button", role: "tab",
+    "aria-selected": state.tab === id ? "true" : "false",
+    onclick: () => { state.tab = id; render(); } },
+    label, n === null ? null : h("span", { class: "count num" }, fmt(n))));
+  rep.append(bar);
+  const panel = h("div", { role: "tabpanel" });
+  rep.append(panel);
+  ({ problems, metadata, duplicates, package: packagePanel })[state.tab](panel, r);
+}
+
+function fileDetail(path, r) {
+  const d = r.details[path] || {};
+  const show = ["kind", "format_name", "extension", "size", "dpi", "bit_depth", "color_mode",
+    "icc_profile", "compression", "images_in_file", "duration", "video_codec", "pixel_format",
+    "audio_codec", "sample_rate", "bit_rate", "bwf", "sha256"];
+  return h("dl", { class: "props" }, show.filter((k) => d[k]).map((k) =>
+    h("div", {}, h("dt", {}, k.replace(/_/g, " ")), h("dd", {}, d[k]))));
+}
+
+function problems(panel, r) {
+  if (!r.issues.length) {
+    panel.append(h("p", { class: "note" }, "Every file meets the specifications.")); return;
+  }
+  const search = h("input", { type: "search", placeholder: "Find a file or rule",
+    "aria-label": "Find a file or rule", value: state.query,
+    oninput: (e) => { state.query = e.target.value; draw(); } });
+  const seg = h("div", { class: "seg", role: "group", "aria-label": "Show" },
+    [["all", "All"], ["error", "Errors"], ["warning", "Warnings"]].map(([v, l]) =>
+      h("button", { type: "button", "aria-pressed": state.severity === v ? "true" : "false",
+        onclick: () => { state.severity = v; render(); } }, l)));
+  const list = h("div");
+  panel.append(h("div", { class: "tools" }, seg, search), list);
+  if (r.issues_total > r.issues.length) panel.append(h("p", { class: "more" },
+    `Showing the first ${fmt(r.issues.length)} of ${fmt(r.issues_total)}; issues.csv has them all.`));
+
+  function draw() {
+    const q = state.query.toLowerCase();
+    const rows = r.issues.filter((i) => (state.severity === "all" || i.severity === state.severity)
+      && (!q || `${i.path} ${i.rule} ${i.why}`.toLowerCase().includes(q)));
+    const groups = new Map();
+    for (const i of rows) {
+      const key = `${i.severity}|${i.rule}|${i.why}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(i);
+    }
+    const order = [...groups.entries()].sort((a, b) =>
+      (a[1][0].severity === "error" ? 0 : 1) - (b[1][0].severity === "error" ? 0 : 1)
+      || b[1].length - a[1].length);
+    list.replaceChildren(...order.map(([, items], n) => {
+      const first = items[0], sev = first.severity === "error" ? "err" : "warn";
+      const tbody = h("tbody");
+      for (const i of items.slice(0, 500)) {
+        const detail = h("tr", { class: "detail", hidden: true },
+          h("td", { colspan: 3 }, fileDetail(i.path, r)));
+        tbody.append(h("tr", {},
+          h("td", { class: "path" }, h("button", { type: "button", "aria-expanded": "false",
+            onclick: (e) => { detail.hidden = !detail.hidden;
+              e.target.setAttribute("aria-expanded", String(!detail.hidden)); } }, i.path)),
+          h("td", {}, i.expected), h("td", { class: "path" }, i.found)), detail);
+      }
+      return h("details", { class: `group ${sev}`, open: groups.size <= 3 || n === 0 || null },
+        h("summary", {}, h("span", { class: "bar" }),
+          h("div", {}, h("h3", {}, first.why || first.rule),
+            h("p", {}, `${first.severity === "error" ? "Error" : "Warning"}: ${ruleName(first.rule)}`)),
+          h("span", { class: "n num" }, plural(items.length, "file"))),
+        h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "File"), h("th", {}, "Expected"),
+          h("th", {}, "Found"))), tbody),
+        items.length > 500 ? h("p", { class: "more" }, `And ${fmt(items.length - 500)} more.`) : null);
+    }));
+    if (!order.length) list.append(h("p", { class: "note" }, "Nothing matches."));
+  }
+  draw();
+}
+
+function metadata(panel, r) {
+  if (!r.matched) {
+    panel.append(h("p", { class: "note" }, "Choose the metadata sheet and check again to find files no row describes, rows whose files are missing, and file counts that don't agree."));
+    return;
+  }
+  if (!r.orphans.length) {
+    panel.append(h("p", { class: "note" }, "Every file has a row, and every row's files are here.")); return;
+  }
+  const by = new Map();
+  for (const o of r.orphans) { if (!by.has(o.status)) by.set(o.status, []); by.get(o.status).push(o); }
+  for (const [status, items] of by) {
+    const [title, why] = STATUS_TEXT[status] || [status, ""];
+    const named = status === "no metadata" || status === "same name twice";
+    panel.append(h("details", { class: "group err", open: by.size <= 3 || null },
+      h("summary", {}, h("span", { class: "bar" }), h("div", {}, h("h3", {}, title), h("p", {}, why)),
+        h("span", { class: "n num" }, fmt(items.length))),
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, named ? "File" : "Name in the sheet"),
+        h("th", {}, "Row"), h("th", {}, "Detail"))),
+        h("tbody", {}, items.slice(0, 500).map((o) => h("tr", {},
+          h("td", { class: "path" }, named ? o.path : o.name), h("td", { class: "num" }, o.row || ""),
+          h("td", {}, o.detail)))))));
+  }
+}
+
+function duplicates(panel, r) {
+  if (!r.duplicates.length) { panel.append(h("p", { class: "note" }, "No two files have the same contents.")); return; }
+  panel.append(h("p", { class: "note" }, "Files with identical contents. Nothing is removed here: to act on these, edit duplicates.csv in the results folder and run backlog-kit apply, which moves removed files aside rather than deleting them."));
+  const groups = new Map();
+  for (const d of r.duplicates) { if (!groups.has(d.group)) groups.set(d.group, []); groups.get(d.group).push(d); }
+  for (const [, items] of groups) panel.append(h("div", { class: "group" },
+    h("table", {}, h("tbody", {}, items.map((d) => h("tr", {},
+      h("td", { class: "path" }, d.path),
+      h("td", {}, h("span", { class: `tag ${d.suggested}` }, d.suggested === "keep" ? "Keep" : "Remove")),
+      h("td", { class: "num muted" }, bytes(d.size))))))));
+}
+
+function packagePanel(panel, r) {
+  const sheet = $("sheet").value.trim(), map = $("map").value.trim();
+  if (!sheet || !map) {
+    panel.append(h("p", { class: "note" }, "Packaging needs the metadata sheet and a column map: choose them, check the batch again, then package it."));
+    return;
+  }
+  const form = h("form", { class: "pkg", onsubmit: async (e) => {
+    e.preventDefault();
+    const as = form.querySelector("input[name=as]:checked").value;
+    const result = await run("package", { folder: r.folder, out: r.out, sheet, map_path: map,
+      form: as, base_url: form.querySelector("#base").value.trim() });
+    if (result) { state.pkg = result; state.pkgFresh = true; render(); }
+  } },
+    h("p", { class: "note" }, "Makes each object ready for the Merritt repository: its files with METS, MODS from the sheet, and Merritt's own description file. Rows with a problem are listed, not packaged."),
+    h("fieldset", {}, h("legend", {}, "Package as"),
+      h("label", { class: "choice" }, h("input", { type: "radio", name: "as", value: "zips", checked: true }),
+        "A zip for each object", h("span", {}, "One file per object, simplest to move and upload.")),
+      h("label", { class: "choice" }, h("input", { type: "radio", name: "as", value: "manifests" }),
+        "A folder and manifest for each object",
+        h("span", {}, "Merritt checks every file's checksum as it arrives. The files must be put on a web server one by one."))),
+    h("div", { class: "field" }, h("label", { for: "base" }, "Web address the packages will be served from"),
+      h("p", { class: "hint" }, "For the manifests. Leave it empty to fill in later; a placeholder is used."),
+      h("div", { class: "pick" }, h("input", { id: "base", placeholder: "https://files.example.org/batch07/" }))),
+    h("button", { class: "btn primary", id: "make", type: "submit" }, "Make packages"));
+  panel.append(form);
+  const p = state.pkg;
+  if (!p) return;
+  const fresh = state.pkgFresh ? " fresh" : ""; state.pkgFresh = false;
+  panel.append(h("section", { class: `verdict ${p.problems ? "warn" : "ok"}${fresh}` },
+    h("h2", {}, `${plural(p.made, "package")} made${p.problems ? `, ${plural(p.problems, "row")} not` : ""}`),
+    h("p", {}, "Saved in ", h("span", { class: "path" }, p.out), " ",
+      h("button", { class: "btn quiet", type: "button",
+        onclick: () => api("/api/reveal", { path: p.out }).catch((e) => showError(e.message)) }, "Show folder"))));
+  panel.append(h("div", { class: "group" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {}, "Object"), h("th", {}, "Package"), h("th", {}, "Files"),
+      h("th", {}, "Problem or note"))),
+    h("tbody", {}, p.packages.map((x) => h("tr", {},
+      h("td", { class: "path" }, x.object_id), h("td", { class: "path" }, x.package),
+      h("td", { class: "num" }, x.files),
+      h("td", { style: x.problem ? "color: var(--err)" : null }, x.problem || x.note)))))));
+}
+
+// ---- start ----
+api("/api/defaults").then((d) => {
+  state.defaults = d;
+  $("version").textContent = `version ${d.version}, running on this computer`;
+  $("spec").value = d.spec; $("map").value = d.map;
+  requestAnimationFrame(() => { showEnd($("spec")); showEnd($("map")); });
+}).catch((e) => showError(e.message));
+</script>
+</body>
+</html>

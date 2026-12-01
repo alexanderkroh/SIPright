@@ -14,7 +14,8 @@ backlog-kit check inventory.csv --spec specs/meap-example.yaml -o issues.csv
 - `system_files`: patterns for clutter (`.DS_Store`, `Thumbs.db`, `._*`).
 - `filenames`: naming rules.
   - `files` and `folders`: each a `pattern` (a regular expression the name must match), with
-    `severity` and `why`. Folders get their own rule because a repository's rules for file
+    `expected` (the rule in plain words, for the report: few people read regular
+    expressions), `severity` and `why`. Folders get their own rule because a repository's rules for file
     names can be stricter (MEAP: lowercase files, but `meap1234_Batch01` folders). A single
     `filenames.pattern` still works, for every part of a path.
   - `max_depth`: how many folders deep files may sit, counted from the folder inventoried.
@@ -27,7 +28,9 @@ backlog-kit check inventory.csv --spec specs/meap-example.yaml -o issues.csv
   - `contains`: text that must appear
   - `min` / `max`: a numeric range
 
-  A rule may also have `severity` (error or warning), `why` (shown in the report),
+  A rule may also have `expected` (what the report says was expected, in plain words, such as
+  "uncompressed video", in place of the list of values it compares), `severity` (error or
+  warning), `why` (shown in the report),
   `when_extension` (only for some extensions), and `if_present` (skip files that have no
   value, such as a silent film's audio codec).
 - `pairs`: preservation and access files that must come together, by name (a `.mkv` needs

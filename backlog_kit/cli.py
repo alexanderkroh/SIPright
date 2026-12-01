@@ -8,6 +8,7 @@ step can be checked, and corrected by hand, before the next.
     backlog-kit apply FOLDER duplicates.csv [--do] [--delete]
     backlog-kit package FOLDER --metadata sheet.xlsx --map maps/meap-example.yaml -o packages/
         [--as manifests] [--base-url https://server/packages/]
+    backlog-kit app [--port 8765] [--no-browser]   (the same, in a page in your browser)
 """
 
 import argparse
@@ -86,6 +87,10 @@ def main(argv: list[str] | None = None) -> int:
         "every file's checksum on ingest",
     )
 
+    p = sub.add_parser("app", help="the steps in a page in your browser, on this computer")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true", help="print the address; don't open it")
+
     a = ap.parse_args(argv)
     try:
         return _run(a)
@@ -133,6 +138,10 @@ def _run(a) -> int:
         from backlog_kit import package
 
         package.run(a.folder, a.metadata, a.map, a.out, a.inventory, a.base_url, form=a.form)
+    elif a.command == "app":
+        from backlog_kit import app
+
+        return app.main(a.port, open_browser=not a.no_browser)
     return 0
 
 
