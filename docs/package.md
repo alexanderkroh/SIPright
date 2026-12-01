@@ -1,15 +1,16 @@
 # package
 
-**What it does.** Builds one zip per object for a preservation repository, from a folder of
-files and a metadata spreadsheet with one row per object.
+**What it does.** Gets objects ready for the Merritt repository (California Digital Library),
+from a folder of files and a metadata spreadsheet with one row per object. It follows
+Merritt's documentation and, where that's silent, what Merritt's ingest code does.
 
 ```sh
 backlog-kit package FOLDER --metadata sheet.xlsx --map maps/meap-example.yaml \
-    [--inventory inventory.csv] [--base-url https://...] -o packages/
+    [--as zips|manifests] [--inventory inventory.csv] [--base-url https://...] -o packages/
 ```
 
-**Each package** (`IDENTIFIER.zip`, with a folder of the same name inside) holds:
-- **the object's files**
+**Every object gets:**
+- **its files**
 - **`mets.xml`**, which binds them:
   - `OBJID`: the object's identifier (an ARK, a local identifier, or, as in the MEAP map,
     the object's name)
@@ -18,15 +19,58 @@ backlog-kit package FOLDER --metadata sheet.xlsx --map maps/meap-example.yaml \
     pages by number, and companion files after the file that brought them
   - the descriptive metadata as MODS
 - **`mods.xml`**: the same MODS on its own
-- **`checksums.sha256`**: SHA-256 of every file
+- **`mrt-erc.txt`**: Merritt's own who/what/when/where. Merritt preserves METS and MODS but
+  doesn't search them; this is what makes the object findable. Its values take precedence
+  over the manifest's and the upload form's. `where` is the identifier: a value with `ark:/`
+  in it is read as the primary identifier, anything else as the local one. Merritt looks the
+  local identifier up before assigning an ARK, so a corrected package with the same identifier
+  becomes a **new version** of the object, not a second object. Anything missing is written
+  `(:unas)`, unassigned, which Merritt passes over.
 
-**Also written:**
-- `batch-manifest.checkm`: a checkm manifest listing every package with its URL (from
-  `--base-url`), MD5, size, file name, ARK, local identifier, creator, title and date.
-- `packages.csv`: every row, packaged or not, with the problem if it wasn't.
+## Two ways to send them
 
-**The map** ([example](../maps/meap-example.yaml)) says which columns hold the identifier,
-the local identifier, the file names, the number of files, the companion extensions, the
+**Zips** (`--as zips`, the default): `IDENTIFIER.zip` per object, with a `checksums.sha256`
+of its files, and `batch-manifest.checkm` (a batch of containers) listing every zip with its
+URL, MD5, size and metadata. The files sit at the zip's root, because Merritt unpacks a zip
+exactly as its entries are named: a folder inside would become part of every stored path.
+
+**Object manifests** (`--as manifests`): a folder per object (`IDENTIFIER/`), an object
+manifest beside it (`IDENTIFIER.checkm`) listing every file with its URL, SHA-256, size and
+MIME type, and `batch-manifest.checkm` (a batch of manifests) listing those with their own
+SHA-256. Merritt checks each file against its SHA-256 as it ingests it, so a file damaged on
+the way is caught there. With zips, Merritt can only check the zip as a whole. The files
+have to be served one by one at `--base-url`. They're hard links to the originals where
+possible, so they take no more space; across drives they're copied, and the log says how many.
+
+**Also written:** `packages.csv`, every row, packaged or not, with its checksum, the problem
+if it wasn't packaged, and a note if it's large.
+
+## Merritt's limits, enforced
+
+- **5 MB a manifest.** A batch manifest that would be bigger is split into
+  `batch-manifest-1.checkm`, `-2` ... An object manifest can't be split, so an object whose
+  manifest would be over 5 MB isn't packaged that way (package it as a zip).
+- **30 GB an object.** Merritt recommends objects under 30 GB for direct upload; larger ones
+  are packaged, with a note in `packages.csv` and the log.
+- **Unique local identifiers.** Merritt asks for local identifiers unique across all your
+  collections, and uses them to find an object again. An identifier used twice in one sheet,
+  or two that would make the same package name, stop the second row.
+- **Manifest values.** A `|` in a value is written `%7C`, line breaks become spaces, and a
+  cell of several names (`Diop, Awa | Ndiaye, Moussa`) becomes one value joined with "; ",
+  since Merritt's fields can't repeat. Empty cells after the file name are left off unless a
+  later cell has a value, as Merritt's manifest guide asks.
+- **Names `package` writes.** An object file called `mets.xml`, `mods.xml`, `mrt-erc.txt` or
+  `checksums.sha256` would be overwritten, so the row is refused until it's renamed.
+
+The tests check every manifest they make against the rules Merritt's own manifest validator
+applies (CDLUC3/mrt-doc, `manifest/`): the header and end, the profile, the prefixes, the
+fields in order, URLs, checksum algorithms and lengths, sizes, ARKs, and unique names of the
+right kind.
+
+## The map
+
+The map ([example](../maps/meap-example.yaml)) says which columns hold the identifier, the
+local identifier, the file names, the number of files, the companion extensions, the
 page-number rules, the MODS elements and the manifest's who/what/when. A MODS rule gives a
 column (or `columns: "Name.*"` for every matching column, with `role_from_header` taking the
 role from `Name.author`) and an element path, and may add `attributes` (on the last element),
@@ -35,7 +79,8 @@ role from `Name.author`) and an element path, and may add `attributes` (on the l
 a controlled list, such as MODS's `typeOfResource`). Manifest fields can list several
 columns; the first filled in is used.
 
-**Things to know.**
+## Things to know
+
 - Files are found by name anywhere in the folder; see [match](match.md) for how a row names
   them. A name found twice is a problem, not a guess.
 - An object with fewer or more files than its count (the map's `count`) isn't packaged: a
@@ -43,6 +88,6 @@ columns; the first filled in is used.
   `match`; with `sequence: {strict: true}` they stop packaging too.
 - With `--inventory`, checksums and formats come from the inventory, so files aren't read
   again for them.
-- The shape follows the Merritt repository's guidelines for digital objects (California
-  Digital Library). Check the batch manifest profile with your repository before
-  submitting.
+- When you submit, Merritt also needs the collection's submission profile (the end of the
+  collection's address plus `_content`, such as `merritt_demo_content`). That's given at
+  upload, not in these files.

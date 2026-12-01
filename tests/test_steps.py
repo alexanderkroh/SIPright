@@ -276,25 +276,30 @@ def test_packages(delivery, tmp_path, sheet_name, needs_ffmpeg):
     out = tmp_path / "packages"
     result = package.run(delivery, sheet, MAP, out, base_url="https://files.example.org/meap/",
                          **quiet)  # fmt: skip
-    assert result == {"made": 5, "problems": 2}
+    assert result == {"made": 5, "problems": 2, "manifests": ["batch-manifest.checkm"]}
     report = {r["object_id"]: r for r in csvio.read(out / "packages.csv")}
+    assert report["meap1234_ph_0001"]["checksum"].startswith("md5:")
     assert report["meap1234_bk_001"]["problem"] == "the sheet says 4 files, found 3"
     assert report["meap1234_ph_0099"]["problem"] == "meap1234_ph_0099.tif isn't in the folder"
     assert report["meap1234_bk_003"]["files"] == "2"  # the misnamed folder is a match issue
 
     ns = {"m": "http://www.loc.gov/METS/", "mods": "http://www.loc.gov/mods/v3"}
     z = zipfile.ZipFile(out / "meap1234_ph_0001.zip")
+    # At the zip's root: Merritt keeps a zip's paths, so a folder would be in every one.
     assert sorted(z.namelist()) == [
-        "meap1234_ph_0001/checksums.sha256", "meap1234_ph_0001/meap1234_ph_0001.tif",
-        "meap1234_ph_0001/mets.xml", "meap1234_ph_0001/mods.xml",
+        "checksums.sha256", "meap1234_ph_0001.tif", "mets.xml", "mods.xml", "mrt-erc.txt",
     ]  # fmt: skip
-    doc = etree.fromstring(z.read("meap1234_ph_0001/mets.xml"))
+    assert z.read("mrt-erc.txt").decode().splitlines() == [
+        "erc:", "who: Studio Lumière", "what: Marché du samedi", "when: 1964-07-04",
+        "where: meap1234_ph_0001",
+    ]  # fmt: skip
+    doc = etree.fromstring(z.read("mets.xml"))
     assert schema.validate(doc), schema.error_log
     assert doc.get("OBJID") == "meap1234_ph_0001"  # the object's name, without .tif
     (f,) = doc.findall(".//m:file", ns)
-    data = z.read("meap1234_ph_0001/meap1234_ph_0001.tif")
+    data = z.read("meap1234_ph_0001.tif")
     assert f.get("CHECKSUM") == hashlib.md5(data).hexdigest() and f.get("MIMETYPE") == "image/tiff"
-    assert hashlib.sha256(data).hexdigest() in z.read("meap1234_ph_0001/checksums.sha256").decode()
+    assert hashlib.sha256(data).hexdigest() in z.read("checksums.sha256").decode()
 
     mods = doc.find(".//mods:mods", ns)
 
@@ -318,32 +323,215 @@ def test_packages(delivery, tmp_path, sheet_name, needs_ffmpeg):
     ]  # fmt: skip
 
     book = zipfile.ZipFile(out / "meap1234_bk_002.zip")
-    doc = etree.fromstring(book.read("meap1234_bk_002/mets.xml"))
+    doc = etree.fromstring(book.read("mets.xml"))
     assert schema.validate(doc), schema.error_log
     # In page order, and without the photo filed in the same folder:
     assert [d.get("LABEL") for d in doc.findall(".//m:structMap//m:div[@TYPE='File']", ns)] == [
         "meap1234_bk_002_1.tif", "meap1234_bk_002_2.tif",
     ]  # fmt: skip
-    tape = etree.fromstring(
-        zipfile.ZipFile(out / "meap1234_tasc_001_a.zip").read("meap1234_tasc_001_a/mods.xml")
-    )
+    tape = etree.fromstring(zipfile.ZipFile(out / "meap1234_tasc_001_a.zip").read("mods.xml"))
     assert [t.text for t in tape.findall("mods:language/mods:languageTerm", ns)] == ["wol", "fre"]
 
     film = zipfile.ZipFile(out / "meap1234_reel_001.zip")
-    doc = etree.fromstring(film.read("meap1234_reel_001/mets.xml"))
+    doc = etree.fromstring(film.read("mets.xml"))
     # Its row names the .mp4; the preservation file comes with it:
     assert [d.get("LABEL") for d in doc.findall(".//m:structMap//m:div[@TYPE='File']", ns)] == [
         "meap1234_reel_001.mp4", "meap1234_reel_001.mov",
     ]  # fmt: skip
 
-    lines = (out / "batch-manifest.checkm").read_text().splitlines()
-    assert lines[0] == "#%checkm_0.7" and lines[-1] == "#%eof"
+    text = (out / "batch-manifest.checkm").read_text()
+    assert checkm_problems(text) == []
+    lines = text.splitlines()
+    assert lines[1].endswith("/mrt-container-batch-manifest")
     row = next(x for x in lines if "meap1234_ph_0001.zip" in x).split(" | ")
     assert row[0] == "https://files.example.org/meap/meap1234_ph_0001.zip"
     assert row[1] == "md5" and row[6] == "" and row[7] == "meap1234_ph_0001"
     assert row[8:] == ["Studio Lumière", "Marché du samedi", "1964-07-04"]
     book_row = next(x for x in lines if "meap1234_bk_002.zip" in x).split(" | ")
-    assert book_row[10] == "1961"
+    assert book_row[8:] == ["", "Carnet", "1961"]
+
+
+# Merritt's manifest rules, as its own validator checks them (CDLUC3/mrt-doc, manifest/*.js):
+# the header and end, a known profile, the prefixes, the fields in order for the profile, no
+# row longer than the fields, http(s) URLs, md5 or sha-256 with digests of the right length,
+# numeric sizes, ARK-shaped primary identifiers, and unique file names of the right kind.
+OBJECT_FIELDS = ["nfo:fileUrl", "nfo:hashAlgorithm", "nfo:hashValue", "nfo:fileSize",
+                 "nfo:fileLastModified", "nfo:fileName", "mrt:mimeType"]  # fmt: skip
+BATCH_FIELDS = [*OBJECT_FIELDS[:6], "mrt:primaryIdentifier", "mrt:localIdentifier",
+                "mrt:creator", "mrt:title", "mrt:date"]  # fmt: skip
+
+
+def checkm_problems(text: str) -> list[str]:
+    import re
+
+    out = []
+    if not text.startswith("#%checkm_0.7\n"):
+        out.append("no #%checkm_0.7 first")
+    if not text.endswith("#%eof\n") or text.endswith("\n\n"):
+        out.append("not ended by #%eof and one newline")
+    lines = text.splitlines()
+    m = re.match(r"^#%profile \| http://uc3\.cdlib\.org/registry/ingest/manifest/(.*)$", lines[1])
+    profile = m.group(1) if m else ""
+    kinds = ("mrt-ingest-manifest", "mrt-batch-manifest", "mrt-single-file-batch-manifest",
+             "mrt-container-batch-manifest")  # fmt: skip
+    if profile not in kinds:
+        out.append(f"profile {profile!r}")
+    nfo = "http://www.semanticdesktop.org/ontologies/2007/03/22/nfo#"
+    for p in ("#%prefix | mrt: | http://merritt.cdlib.org/terms#", f"#%prefix | nfo: | {nfo}"):
+        if p not in lines:
+            out.append(f"missing {p}")
+    fields = next((x for x in lines if x.startswith("#%fields")), "").split(" | ")[1:]
+    want = OBJECT_FIELDS if profile == "mrt-ingest-manifest" else BATCH_FIELDS
+    if fields != want:
+        out.append(f"fields {fields}")
+    names = set()
+    for line in lines:
+        if line.startswith("#%") or not line.strip():
+            continue
+        row = re.split(r"\s*\|\s*", line)
+        if len(row) > len(want):
+            out.append(f"too many cells: {line}")
+        row += [""] * (len(want) - len(row))
+        url, alg, digest, size, _, name = row[:6]
+        if not re.match(r"^https?://[-a-zA-Z0-9@:%._+~#=]{2,256}\.[a-z]{2,6}\b"
+                        r"[-a-zA-Z0-9@:%_+.~#?&/=]*$", url):  # fmt: skip
+            out.append(f"bad url {url}")
+        if alg and not re.match(r"^(md5|sha-256)$", alg, re.I):
+            out.append(f"algorithm {alg}")
+        if alg and not re.match(rf"^[a-z0-9]{{{32 if alg == 'md5' else 64}}}$", digest):
+            out.append(f"digest {digest}")
+        if size and not size.isdigit():
+            out.append(f"size {size}")
+        if name in names:
+            out.append(f"{name} twice")
+        names.add(name)
+        if profile == "mrt-container-batch-manifest" and not re.search(
+            r"\.(tar|zip|tar\.gz|bz2)$", name, re.I
+        ):
+            out.append(f"{name} isn't a container")
+        if profile == "mrt-batch-manifest" and not name.lower().endswith(".checkm"):
+            out.append(f"{name} isn't a manifest")
+        if (
+            profile != "mrt-ingest-manifest"
+            and row[6]
+            and not re.match(r"^ark:/\d+/[a-z][a-z0-9]+$", row[6])
+        ):
+            out.append(f"primary identifier {row[6]}")
+    return out
+
+
+def test_the_checker_catches_what_merritt_would():
+    good = package.checkm(package.BATCH_PROFILE, package.BATCH_FIELDS, [
+        "https://files.example.org/a.zip | md5 | " + "0" * 32 + " | 10 |  | a.zip",
+    ])  # fmt: skip
+    assert checkm_problems(good) == []
+    bad = good.replace("a.zip\n", "a.tif | not-an-ark\n").replace("md5", "sha1", 1)
+    assert set(checkm_problems(bad)) >= {"algorithm sha1", "a.tif isn't a container",
+                                         "primary identifier not-an-ark"}  # fmt: skip
+
+
+def test_packages_as_object_manifests(delivery, tmp_path, sheet, needs_ffmpeg):
+    out = tmp_path / "packages"
+    result = package.run(delivery, sheet, MAP, out, base_url="https://files.example.org/meap/",
+                         form="manifests", **quiet)  # fmt: skip
+    assert result["made"] == 5
+    batch = (out / "batch-manifest.checkm").read_text()
+    assert checkm_problems(batch) == []
+    assert batch.splitlines()[1].endswith("/mrt-batch-manifest")
+    row = next(x for x in batch.splitlines() if "meap1234_reel_001.checkm" in x).split(" | ")
+    obj = (out / "meap1234_reel_001.checkm").read_text()
+    assert row[1] == "sha-256" and row[2] == hashlib.sha256(obj.encode()).hexdigest()
+    assert checkm_problems(obj) == []
+    files = {r.split(" | ")[5]: r.split(" | ") for r in obj.splitlines() if r.startswith("http")}
+    assert sorted(files) == ["meap1234_reel_001.mov", "meap1234_reel_001.mp4", "mets.xml",
+                             "mods.xml", "mrt-erc.txt"]  # fmt: skip
+    mov = files["meap1234_reel_001.mov"]
+    staged = out / "meap1234_reel_001/meap1234_reel_001.mov"
+    original = delivery / "video/meap1234_reel_001.mov"
+    assert mov[0] == "https://files.example.org/meap/meap1234_reel_001/meap1234_reel_001.mov"
+    assert mov[1] == "sha-256" and mov[2] == hashlib.sha256(original.read_bytes()).hexdigest()
+    assert mov[3] == str(original.stat().st_size) and mov[6] == "video/quicktime"
+    assert staged.samefile(original)  # a hard link, not a second copy
+    for name, cells in files.items():  # every file listed is there, with its checksum
+        data = (out / "meap1234_reel_001" / name).read_bytes()
+        assert cells[2] == hashlib.sha256(data).hexdigest(), name
+
+
+def test_manifest_values_follow_merritts_rules():
+    assert (
+        package._cell("Title | with a pipe\nand a newline") == "Title %7C with a pipe and a newline"
+    )
+    assert package._names("Diop, Awa | Ndiaye, Moussa") == "Diop, Awa; Ndiaye, Moussa"
+    # Cells up to the file name are always written; empty ones after it only before a value.
+    cells = ["u", "", "", "", "", "a.zip", "", "local", "", "", ""]
+    assert package.manifest_line(cells) == "u |  |  |  |  | a.zip |  | local"
+    assert package.manifest_line(["u", "", "", "", "", "a.zip", ""]) == "u |  |  |  |  | a.zip"
+    assert package.erc("", "A title", "", ["ark:/13030/m5abc", "meap1234_x"]).splitlines() == [
+        "erc:", "who: (:unas)", "what: A title", "when: (:unas)", "where: ark:/13030/m5abc",
+        "where: meap1234_x",
+    ]  # fmt: skip
+
+
+def test_a_long_batch_manifest_is_split(tmp_path):
+    lines = [f"https://files.example.org/o{i:03}.zip |  |  |  |  | o{i:03}.zip" for i in range(50)]
+    names = package.write_batches(tmp_path, package.BATCH_PROFILE, lines, limit=1500)
+    assert len(names) > 1 and names[0] == "batch-manifest-1.checkm"
+    seen = []
+    for name in names:
+        text = (tmp_path / name).read_text()
+        assert len(text.encode()) <= 1500 and checkm_problems(text) == []
+        seen += [x for x in text.splitlines() if x.startswith("http")]
+    assert seen == lines  # every object, once, in order
+    assert package.write_batches(tmp_path, package.BATCH_PROFILE, lines[:2]) == [
+        "batch-manifest.checkm"
+    ]
+    assert sorted(p.name for p in tmp_path.glob("*.checkm")) == ["batch-manifest.checkm"]
+
+
+def test_packaging_limits(delivery, tmp_path, sheet, monkeypatch, needs_ffmpeg):
+    # An identifier used twice, and a file with a name package writes itself
+    import csv
+
+    rows = list(csv.reader(sheet.open(encoding="utf-8")))
+    rows.append(list(rows[3]))  # meap1234_ph_0001 again
+    with sheet.open("w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerows(rows)
+    (delivery / "video/mets.xml").write_text("<mets/>")
+    monkeypatch.setattr(package, "OBJECT_ADVICE", 1_000)  # every object counts as "large"
+    out = tmp_path / "packages"
+    package.run(delivery, sheet, MAP, out, **quiet)
+    report = csvio.read(out / "packages.csv")
+    dup = [r for r in report if r["object_id"] == "meap1234_ph_0001"]
+    assert dup[0]["package"] and dup[1]["problem"] == "meap1234_ph_0001 is also row 4's identifier"
+    assert all(
+        "Merritt recommends objects under 30 GB" in r["note"] for r in report if r["package"]
+    )
+
+    # An object manifest over Merritt's 5 MB limit isn't made
+    monkeypatch.setattr(package, "MANIFEST_LIMIT", 1_000)
+    out = tmp_path / "manifests"
+    package.run(delivery, sheet, MAP, out, form="manifests", **quiet)
+    report = {r["object_id"]: r for r in csvio.read(out / "packages.csv")}
+    assert "over Merritt's 5 MB limit" in report["meap1234_bk_002"]["problem"]
+    assert not (out / "meap1234_bk_002").exists()
+
+
+def test_a_file_named_like_packages_own_files_is_refused(tmp_path):
+    from conftest import _tif
+
+    root = tmp_path / "d"
+    _tif(root / "mods.xml.tif")  # fine: a different name
+    _tif(root / "a_001.tif")
+    (root / "mets.xml").write_text("<mets/>")
+    sheet = tmp_path / "s.csv"
+    sheet.write_text("File Name,Title\na_001.tif|mets.xml,A\nmods.xml.tif,B\n")
+    simple = tmp_path / "map.yaml"
+    simple.write_text("files: File Name\nobject_id: File Name\nmanifest: {title: Title}\n")
+    out = tmp_path / "out"
+    package.run(root, sheet, simple, out, **quiet)
+    report = csvio.read(out / "packages.csv")
+    assert "mets.xml is a name package writes itself" in report[0]["problem"]
+    assert report[1]["package"] == "mods.xml.zip"
 
 
 def test_a_strict_map_refuses_gaps(delivery, tmp_path, sheet, needs_ffmpeg):
