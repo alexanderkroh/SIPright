@@ -1,0 +1,154 @@
+"""The app: its server answers only this computer and its own page, and runs the steps."""
+
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from backlog_kit import app as appmod
+from backlog_kit.app import App
+
+
+@pytest.fixture
+def app():
+    a = App(0)
+    threading.Thread(target=a.serve, daemon=True).start()
+    yield a
+    a.close()
+
+
+def call(a, path, body=None, token="", host=None):
+    headers = {"X-Token": a.token if token == "" else token or ""}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if host:
+        headers["Host"] = host
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{a.port}{path}",
+        data=None if body is None else json.dumps(body).encode(),
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(req) as r:
+            raw = r.read()
+            return r.status, json.loads(raw) if path.startswith("/api") else raw.decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def wait(a, job):
+    for _ in range(600):
+        if job["status"] != "running":
+            return job
+        time.sleep(0.1)
+        job = call(a, f"/api/jobs/{job['id']}")[1]
+    raise AssertionError("the job didn't finish")
+
+
+def test_only_this_computer_and_its_own_page_get_in(app):
+    assert call(app, "/")[0] == 403  # the page needs the address the app printed
+    status, page = call(app, f"/?t={app.token}")
+    assert status == 200 and app.token in page and "Check a batch" in page
+    assert call(app, "/api/defaults", token=None)[0] == 403
+    assert call(app, "/api/defaults", token="guess")[0] == 403
+    # A page elsewhere pointing a hostname at this computer gets nothing either
+    assert call(app, "/api/defaults", host=f"evil.example:{app.port}")[0] == 403
+    assert call(app, "/api/run/check", body={})[0] in (202, 400)  # JSON with the token: fine
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{app.port}/api/run/check", data=b"folder=x",
+        headers={"X-Token": app.token, "Content-Type": "application/x-www-form-urlencoded"},
+    )  # fmt: skip
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req)
+    assert e.value.code == 415  # a plain form post isn't accepted
+    assert app.server.server_address[0] == "127.0.0.1"
+
+
+def test_defaults_and_browsing(app, tmp_path):
+    status, d = call(app, "/api/defaults")
+    assert status == 200 and d["spec"].endswith("meap-example.yaml") and d["map"]
+    (tmp_path / "batch").mkdir()
+    (tmp_path / "sheet.xlsx").write_bytes(b"")
+    (tmp_path / "notes.txt").write_text("")
+    (tmp_path / ".hidden").mkdir()
+    _, listing = call(app, f"/api/browse?want=sheet&path={tmp_path}")
+    assert listing["dirs"] == ["batch"] and listing["files"] == ["sheet.xlsx"]
+    _, listing = call(app, f"/api/browse?path={tmp_path / 'not' / 'made' / 'yet'}")
+    assert listing["path"] == str(tmp_path.resolve())  # starts from what exists
+    assert listing["parent"] == str(tmp_path.resolve().parent)
+
+
+def test_check_then_package_through_the_page(app, delivery, tmp_path, needs_ffmpeg):
+    from conftest import make_sheet
+
+    sheet = make_sheet(tmp_path / "metadata.xlsx")
+    d = call(app, "/api/defaults")[1]
+    out = tmp_path / "results"
+    status, job = call(app, "/api/run/check", {
+        "folder": str(delivery), "out": str(out), "spec": d["spec"], "sheet": str(sheet),
+        "map_path": d["map"], "unexpected": "ignored",
+    })  # fmt: skip
+    assert status == 202
+    job = wait(app, job)
+    assert job["status"] == "done", job["error"]
+    r = job["result"]
+    assert r["files"] == 23 and r["severities"]["error"] > 0
+    assert {"image", "audio", "video"} <= set(r["kinds"])
+    assert r["orphan_counts"]["file count"] == 1 and r["duplicate_groups"] == 1
+    assert any(i["rule"] == "images_in_file" for i in r["issues"])
+    assert r["details"]["meap1234_ph_0005.tif"]["images_in_file"] == "2"
+    for name in ("inventory.csv", "issues.csv", "duplicates.csv", "orphans.csv"):
+        assert (out / name).is_file(), name  # the same CSVs the command line writes
+
+    # A second check reuses the first inventory's checksums
+    job = wait(app, call(app, "/api/run/check", {"folder": str(delivery), "out": str(out),
+                                                  "spec": d["spec"]})[1])  # fmt: skip
+    assert job["status"] == "done" and any("hashes reused" in x for x in job["log"])
+    assert not job["result"]["matched"]
+
+    job = wait(app, call(app, "/api/run/package", {
+        "folder": str(delivery), "out": str(out), "sheet": str(sheet), "map_path": d["map"],
+        "form": "manifests", "base_url": "https://files.example.org/b/",
+    })[1])  # fmt: skip
+    assert job["status"] == "done", job["error"]
+    p = job["result"]
+    assert p["made"] == 5 and p["problems"] == 2
+    assert (out / "manifests" / "meap1234_ph_0001.checkm").is_file()
+
+
+def test_problems_are_explained(app, tmp_path):
+    job = wait(app, call(app, "/api/run/check", {"folder": str(tmp_path / "nowhere"),
+                                                  "out": str(tmp_path / "o"),
+                                                  "spec": "spec.yaml"})[1])  # fmt: skip
+    assert job["status"] == "failed" and job["error"].startswith("There's no folder at")
+    assert call(app, "/api/jobs/nope")[0] == 404
+    assert call(app, "/api/run/delete-everything", {})[0] == 404
+    status, listing = call(app, f"/api/browse?path={tmp_path}/nowhere/at/all")
+    assert status == 200 and listing["path"] == str(tmp_path.resolve())  # walks back
+
+
+def test_one_run_at_a_time(app, tmp_path, monkeypatch):
+    gate = threading.Event()
+
+    def slow(job, **kw):
+        gate.wait(5)
+        return {}
+
+    monkeypatch.setitem(appmod.TASKS, "check", slow)
+    first = call(app, "/api/run/check", {})
+    assert first[0] == 202
+    assert call(app, "/api/run/check", {})[0] == 409
+    gate.set()
+    assert wait(app, first[1])["status"] == "done"
+
+
+def test_the_examples_are_found_installed_or_not(tmp_path, monkeypatch):
+    assert appmod.example("specs", "meap-example.yaml").is_file()
+    monkeypatch.setattr(appmod, "HERE", tmp_path / "pkg")
+    (tmp_path / "pkg/examples/maps").mkdir(parents=True)
+    (tmp_path / "pkg/examples/maps/meap-example.yaml").write_text("files: File Name\n")
+    assert appmod.example("maps", "meap-example.yaml").parent.name == "maps"
+    assert appmod.example("specs", "meap-example.yaml") is None

@@ -1,0 +1,353 @@
+"""app: the steps in a page in your browser, for people who'd rather not use a terminal.
+
+    backlog-kit app [--port 8765] [--no-browser]
+
+A small web server on your own computer (it answers only to this computer, never the
+network), using nothing outside Python's standard library. Pick a batch folder and its
+metadata sheet; it runs inventory, check, dupes and match, and shows what to fix. Then it can
+package the batch. Every file it writes is the same CSV or package the command line writes,
+in an output folder you choose, so the two can be used together.
+
+The page and the server share a secret made fresh each time the app starts; requests without
+it, or addressed to any host but this computer, are refused.
+"""
+
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from backlog_kit import __version__, check, csvio, dupes, inventory, match, package
+
+HERE = Path(__file__).resolve().parent
+LIMIT = 20_000  # rows sent to the page per table; the CSV has the rest
+SHEETS = {".csv", ".xlsx", ".xlsm"}
+CONFIGS = {".yaml", ".yml"}
+
+
+def example(kind: str, name: str) -> Path | None:
+    """An example spec or map: beside the package in a checkout, or inside it when installed."""
+    for p in (HERE.parent / kind / name, HERE / "examples" / kind / name):
+        if p.is_file():
+            return p
+    return None
+
+
+class Job:
+    def __init__(self, kind: str):
+        self.id = secrets.token_hex(6)
+        self.kind = kind
+        self.status = "running"
+        self.lines: list[str] = []
+        self.result: dict | None = None
+        self.error = ""
+        self.started = time.time()
+
+    def log(self, *parts):
+        self.lines.append(" ".join(str(p) for p in parts))
+        del self.lines[:-400]  # the newest lines are what the page shows
+
+    def view(self) -> dict:
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "status": self.status,
+            "log": self.lines[-60:],
+            "seconds": round(time.time() - self.started),
+            "error": self.error,
+            "result": self.result if self.status == "done" else None,
+        }
+
+
+def _rows(path: Path, limit: int = LIMIT) -> tuple[list[dict], int]:
+    if not path.is_file():
+        return [], 0
+    rows = csvio.read(path)
+    return rows[:limit], len(rows)
+
+
+def run_check(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_path: str = ""):
+    """inventory, check, dupes and (with a sheet) match, into the output folder."""
+    root, out_dir = Path(folder).expanduser(), Path(out).expanduser()
+    if not root.is_dir():
+        raise ValueError(f"There's no folder at {root}")
+    if not Path(spec).expanduser().is_file():
+        raise ValueError(f"There's no spec at {spec}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    inv = out_dir / "inventory.csv"
+    previous = inv if inv.is_file() else None
+    if previous:  # checksums of unchanged files are reused, so a second check is quick
+        previous = out_dir / "inventory.previous.csv"
+        inv.replace(previous)
+    job.log("Taking an inventory of", root)
+    files = inventory.run(root, inv, previous=previous, md5=True, log=job.log)
+    job.log("Checking against", Path(spec).name)
+    counts = check.run(inv, Path(spec).expanduser(), out_dir / "issues.csv", log=job.log)
+    severities: dict[str, int] = {}
+    for (severity, _rule), n in counts.items():
+        severities[severity] = severities.get(severity, 0) + n
+    job.log("Looking for duplicates")
+    groups = dupes.run(inv, out_dir / "duplicates.csv", log=job.log)
+    orphans = None
+    if sheet:
+        job.log("Comparing with", Path(sheet).name)
+        orphans = match.run(inv, Path(sheet).expanduser(), out=out_dir / "orphans.csv",
+                            map_path=Path(map_path).expanduser() if map_path else None,
+                            column=None if map_path else "File Name", log=job.log)  # fmt: skip
+    inv_rows = csvio.read(inv)
+    kinds: dict[str, dict] = {}
+    for r in inv_rows:
+        k = kinds.setdefault(r.get("kind") or "other", {"files": 0, "bytes": 0})
+        k["files"] += 1
+        k["bytes"] += int(r.get("size") or 0)
+    issues, n_issues = _rows(out_dir / "issues.csv")
+    dup_rows, n_dups = _rows(out_dir / "duplicates.csv")
+    orphan_rows, n_orphans = _rows(out_dir / "orphans.csv") if sheet else ([], 0)
+    details = {r["path"]: r for r in inv_rows if r["path"] in {i["path"] for i in issues}}
+    return {
+        "folder": str(root.resolve()),
+        "out": str(out_dir.resolve()),
+        "files": files,
+        "kinds": kinds,
+        "severities": severities,
+        "issues": issues,
+        "issues_total": n_issues,
+        "details": details,
+        "duplicate_groups": groups,
+        "duplicates": dup_rows,
+        "duplicates_total": n_dups,
+        "matched": sheet != "",
+        "orphan_counts": orphans or {},
+        "orphans": orphan_rows,
+        "orphans_total": n_orphans,
+    }
+
+
+def run_package(job: Job, folder: str, out: str, sheet: str, map_path: str, form: str = "zips",
+                base_url: str = ""):  # fmt: skip
+    out_dir = Path(out).expanduser() / ("packages" if form == "zips" else "manifests")
+    inv = Path(out).expanduser() / "inventory.csv"
+    result = package.run(
+        Path(folder).expanduser(), Path(sheet).expanduser(), Path(map_path).expanduser(),
+        out_dir, inventory=inv if inv.is_file() else None, base_url=base_url or None,
+        log=job.log, form=form,
+    )  # fmt: skip
+    rows, total = _rows(out_dir / "packages.csv")
+    return {**result, "out": str(out_dir.resolve()), "packages": rows, "total": total}
+
+
+TASKS = {"check": run_check, "package": run_package}
+
+
+def browse(path: str, want: str) -> dict:
+    """A folder's sub-folders, and its files of the kind wanted (sheet, config or none)."""
+    p = Path(path).expanduser() if path else Path.home()
+    if p.is_file():
+        p = p.parent
+    while not p.exists() and p.parent != p:  # a folder not made yet: start from its parent
+        p = p.parent
+    p = p.resolve()
+    if not p.is_dir():
+        raise ValueError(f"There's no folder at {p}")
+    exts = {"sheet": SHEETS, "config": CONFIGS}.get(want, set())
+    dirs, files = [], []
+    try:
+        entries = sorted(p.iterdir(), key=lambda e: e.name.lower())
+    except PermissionError:
+        raise ValueError(f"This computer won't let the app open {p}") from None
+    for e in entries:
+        if e.name.startswith("."):
+            continue
+        try:
+            if e.is_dir():
+                dirs.append(e.name)
+            elif e.suffix.lower() in exts:
+                files.append(e.name)
+        except OSError:
+            continue
+    roots = []
+    if os.name == "nt":
+        roots = [f"{d}:\\" for d in "CDEFGHIJKLMNOPQRSTUVWXYZ" if Path(f"{d}:\\").exists()]
+    elif Path("/Volumes").is_dir():
+        roots = [str(v) for v in sorted(Path("/Volumes").iterdir()) if v.is_dir()]
+    elif Path("/media").is_dir():
+        roots = [str(v) for u in Path("/media").iterdir() if u.is_dir() for v in u.iterdir()]
+    return {
+        "path": str(p),
+        "parent": str(p.parent) if p.parent != p else None,
+        "dirs": dirs,
+        "files": files,
+        "sep": os.sep,
+        "home": str(Path.home()),
+        "drives": roots,
+    }
+
+
+def reveal(path: str) -> None:
+    """Open a folder in the computer's file manager."""
+    p = Path(path).expanduser()
+    if not p.is_dir():
+        raise ValueError(f"There's no folder at {p}")
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(p)])
+    elif os.name == "nt":
+        os.startfile(str(p))  # type: ignore[attr-defined]
+    else:
+        subprocess.Popen(["xdg-open", str(p)])
+
+
+class App:
+    def __init__(self, port: int = 8765):
+        self.token = secrets.token_urlsafe(24)
+        self.jobs: dict[str, Job] = {}
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
+        self.port = self.server.server_address[1]
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/?t={self.token}"
+
+    def start(self, job: Job, task, args: dict):
+        def work():
+            try:
+                job.result = task(job, **args)
+                job.status = "done"
+                job.log("Done.")
+            except (ValueError, SystemExit, FileNotFoundError) as e:
+                job.status, job.error = "failed", str(e)
+            except Exception as e:  # shown on the page, with the details in the log
+                job.status, job.error = "failed", f"Something went wrong: {e}"
+                job.log(traceback.format_exc())
+
+        self.jobs[job.id] = job
+        threading.Thread(target=work, daemon=True).start()
+
+    def defaults(self) -> dict:
+        spec, mapping = example("specs", "meap-example.yaml"), example("maps", "meap-example.yaml")
+        return {
+            "version": __version__,
+            "home": str(Path.home()),
+            "out_base": str(Path.home() / "backlog-kit"),
+            "spec": str(spec) if spec else "",
+            "map": str(mapping) if mapping else "",
+        }
+
+    def _handler(self):
+        app = self
+
+        class Handler(BaseHTTPRequestHandler):
+            server_version = f"backlog-kit/{__version__}"
+
+            def log_message(self, *args):  # keep the terminal quiet
+                pass
+
+            def _send(self, code: int, body: bytes, kind: str = "application/json"):
+                self.send_response(code)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _json(self, code: int, data):
+                self._send(code, json.dumps(data).encode())
+
+            def _allowed(self, token: str | None) -> bool:
+                host = (self.headers.get("Host") or "").lower()
+                local = host in (f"127.0.0.1:{app.port}", f"localhost:{app.port}")
+                return local and token is not None and secrets.compare_digest(token, app.token)
+
+            def do_GET(self):
+                url = urlparse(self.path)
+                q = {k: v[0] for k, v in parse_qs(url.query).items()}
+                if url.path == "/":
+                    if not self._allowed(q.get("t")):
+                        return self._send(403, b"Open the address the app printed when it "
+                                               b"started.", "text/plain")  # fmt: skip
+                    page = (HERE / "app.html").read_text(encoding="utf-8")
+                    page = page.replace("__TOKEN__", app.token)
+                    return self._send(200, page.encode(), "text/html; charset=utf-8")
+                if not self._allowed(self.headers.get("X-Token")):
+                    return self._json(403, {"error": "not allowed"})
+                try:
+                    if url.path == "/api/defaults":
+                        return self._json(200, app.defaults())
+                    if url.path == "/api/browse":
+                        return self._json(200, browse(q.get("path", ""), q.get("want", "")))
+                    if url.path.startswith("/api/jobs/"):
+                        job = app.jobs.get(url.path.rsplit("/", 1)[-1])
+                        if not job:
+                            return self._json(404, {"error": "no such job"})
+                        return self._json(200, job.view())
+                except ValueError as e:
+                    return self._json(400, {"error": str(e)})
+                return self._json(404, {"error": "not found"})
+
+            def do_POST(self):
+                url = urlparse(self.path)
+                if not self._allowed(self.headers.get("X-Token")):
+                    return self._json(403, {"error": "not allowed"})
+                if "application/json" not in (self.headers.get("Content-Type") or ""):
+                    return self._json(415, {"error": "send JSON"})
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                except ValueError:
+                    return self._json(400, {"error": "that isn't JSON"})
+                try:
+                    if url.path == "/api/reveal":
+                        reveal(body.get("path", ""))
+                        return self._json(200, {"ok": True})
+                    if url.path.startswith("/api/run/"):
+                        kind = url.path.rsplit("/", 1)[-1]
+                        task = TASKS.get(kind)
+                        if not task:
+                            return self._json(404, {"error": "not found"})
+                        busy = [j for j in app.jobs.values() if j.status == "running"]
+                        if busy:
+                            return self._json(409, {"error": "Wait for the current run to end"})
+                        allowed = task.__code__.co_varnames[1 : task.__code__.co_argcount]
+                        args = {k: v for k, v in body.items() if k in allowed}
+                        job = Job(kind)
+                        app.start(job, task, args)
+                        return self._json(202, job.view())
+                except (ValueError, OSError) as e:
+                    return self._json(400, {"error": str(e)})
+                return self._json(404, {"error": "not found"})
+
+        return Handler
+
+    def serve(self):
+        self.server.serve_forever()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def main(port: int = 8765, open_browser: bool = True) -> int:
+    try:
+        app = App(port)
+    except OSError:
+        app = App(0)  # that port's taken: any free one
+    print(f"backlog-kit is running at {app.url}")
+    print("Keep this window open while you use it; press Ctrl+C here to stop.")
+    if open_browser:
+        threading.Timer(0.5, webbrowser.open, [app.url]).start()
+    try:
+        app.serve()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        app.server.server_close()
+    return 0
