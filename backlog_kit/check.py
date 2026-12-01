@@ -42,7 +42,15 @@ def _number(v):
 
 
 def _check(rule: dict, row: dict) -> tuple[str, str] | None:
-    """(expected, found) if the row breaks the rule, else None."""
+    """(expected, found) if the row breaks the rule, else None. A rule's own ``expected``
+    (plain words, such as "uncompressed 10-bit video") is reported in place of the values."""
+    broken = _broken(rule, row)
+    if broken and rule.get("expected"):
+        return str(rule["expected"]), broken[1]
+    return broken
+
+
+def _broken(rule: dict, row: dict) -> tuple[str, str] | None:
     if "when_extension" in rule and _value(row, "extension") not in rule["when_extension"]:
         return None
     found = _value(row, rule["field"])
@@ -104,7 +112,7 @@ def _names(row: dict, spec: dict, rules: dict):
             yield _issue(
                 row,
                 "folder name",
-                r["pattern"],
+                r.get("expected") or f"a name matching {r['pattern']}",
                 bad,
                 r.get("severity", "warning"),
                 r.get("why", "Folder names without spaces, accents or symbols"),
@@ -115,7 +123,7 @@ def _names(row: dict, spec: dict, rules: dict):
             yield _issue(
                 row,
                 "file name",
-                r["pattern"],
+                r.get("expected") or f"a name matching {r['pattern']}",
                 p.name,
                 r.get("severity", "warning"),
                 r.get("why", "Names without spaces, accents or symbols"),

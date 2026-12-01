@@ -377,6 +377,16 @@ const STATUS_TEXT = {
   "numbering": ["Page numbers to fix", "Gaps, repeats, mixed widths, or no leading zero."],
   "object folder": ["Object folders with the wrong name", "A multi-page object's folder should have the object's name."],
 };
+// What each rule checks, in words, for the group headings
+const RULES = {
+  extension: "file type", compression: "compression", images_in_file: "images in the file",
+  dpi: "resolution", bit_depth: "bit depth", color_mode: "colour mode",
+  icc_profile: "colour profile", size_mb: "file size", audio_codec: "sound format",
+  bwf: "Broadcast WAV", sample_rate: "sample rate", video_codec: "video format",
+  pixel_format: "colour sampling", bit_rate_mbps: "bit rate", "access copy": "access copy",
+  "system file": "system clutter", unreadable: "unreadable file",
+};
+const ruleName = (r) => RULES[r] || r.replace(/_/g, " ");
 function matchProblems(r) {
   return Object.values(r.orphan_counts || {}).reduce((a, b) => a + b, 0);
 }
@@ -474,7 +484,7 @@ function problems(panel, r) {
       return h("details", { class: `group ${sev}`, open: groups.size <= 3 || n === 0 || null },
         h("summary", {}, h("span", { class: "bar" }),
           h("div", {}, h("h3", {}, first.why || first.rule),
-            h("p", {}, `${first.severity === "error" ? "Error" : "Warning"}: ${first.rule}`)),
+            h("p", {}, `${first.severity === "error" ? "Error" : "Warning"}: ${ruleName(first.rule)}`)),
           h("span", { class: "n num" }, plural(items.length, "file"))),
         h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "File"), h("th", {}, "Expected"),
           h("th", {}, "Found"))), tbody),
