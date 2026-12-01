@@ -48,9 +48,11 @@ from backlog_kit.inventory import QUARANTINE
 from backlog_kit.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
 
 FIELDS = ["id", "fix", "status", "path", "target", "why", "tool", "command", "sha256",
-          "approve"]  # fmt: skip
+          "approve", "rule"]  # fmt: skip
 HISTORY_FIELDS = ["event", "when", "type", "path", "new_path", "sha256", "new_sha256",
-                  "program", "approved_by", "outcome", "detail"]  # fmt: skip
+                  "program", "approved_by", "outcome", "detail", "basis"]  # fmt: skip
+# How an event is known: "verified", made and checked by backlog-kit; "reported", a change a
+# person made and described; "observed", a change backlog-kit saw that no one has described.
 EVENT_TYPES = "http://id.loc.gov/vocabulary/preservation/eventType"  # PREMIS's event vocabulary
 INSTALL = {
     "ffmpeg": "Install FFmpeg: on a Mac, brew install ffmpeg; on Windows, see ffmpeg.org",
@@ -252,8 +254,9 @@ def propose(inventory, spec_path, out, sheet=None, map_path=None, log=print) -> 
         quarantined = (i["path"], "*") in handled
         if advice and key not in seen and key not in handled and not quarantined:
             seen.add(key)
-            fixes.append({"fix": "by hand", "status": "by hand", "path": i["path"],
-                          "why": f"{i['why'] or i['rule']}: {advice}"})  # fmt: skip
+            why = f"{i['why'] or i['rule']}: {advice}"
+            fixes.append({"fix": "by hand", "status": "by hand", "path": i["path"], "why": why,
+                          "rule": i["rule"]})  # fmt: skip
 
     for n, f in enumerate(fixes, 1):
         f["id"] = str(n)
@@ -353,12 +356,13 @@ def _rewrap(src: Path, dest: Path) -> str:
             "identical to the original's (FFmpeg framemd5)")  # fmt: skip
 
 
-def _event(type_, path, new_path, sha, new_sha, program, who, outcome, detail) -> dict:
+def _event(type_, path, new_path, sha, new_sha, program, who, outcome, detail,
+           basis="verified") -> dict:  # fmt: skip
     return {"event": str(uuid.uuid4()),
             "when": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "type": type_, "path": path, "new_path": new_path, "sha256": sha,
             "new_sha256": new_sha, "program": program, "approved_by": who,
-            "outcome": outcome, "detail": detail}  # fmt: skip
+            "outcome": outcome, "detail": detail, "basis": basis}  # fmt: skip
 
 
 def _append(history: Path, events: list[dict]) -> None:
@@ -366,6 +370,11 @@ def _append(history: Path, events: list[dict]) -> None:
         return
     history.parent.mkdir(parents=True, exist_ok=True)
     new = not history.exists()
+    if not new:  # a history written by an earlier version: bring its columns up to date
+        with history.open(newline="", encoding="utf-8") as fh:
+            header = next(csv.reader(fh), [])
+        if header != HISTORY_FIELDS:
+            csvio.write(history, csvio.read(history), HISTORY_FIELDS)
     with history.open("a", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=HISTORY_FIELDS, extrasaction="ignore")
         if new:
@@ -580,8 +589,9 @@ def premis_event(e: dict):
     sub(outcome, "eventOutcome", e["outcome"])
     if e.get("detail"):
         sub(sub(outcome, "eventOutcomeDetail"), "eventOutcomeDetailNote", e["detail"])
+    person = {"reported": "implementer", "observed": None}.get(e.get("basis") or "", "authorizer")
     for value, role in ((e.get("program"), "executing program"),
-                        (e.get("approved_by"), "authorizer")):  # fmt: skip
+                        (e.get("approved_by") if person else None, person)):  # fmt: skip
         if value:
             agent = sub(ev, "linkingAgentIdentifier")
             sub(agent, "linkingAgentIdentifierType", "local")
@@ -594,3 +604,69 @@ def premis_event(e: dict):
             sub(obj, "linkingObjectIdentifierValue", value)
             sub(obj, "linkingObjectRole", role)
     return ev
+
+
+# ---- replacing a file by hand ----
+
+
+def replace(root, rel, new_file, history, target="", type_="capture", description="",
+            program="", approved_by=None, sheet=None, map_path=None, out_dir=None,
+            log=print) -> dict:  # fmt: skip
+    """Put a new file (a rescan, a re-transfer) in place of one in the batch: the original set
+    aside in quarantine, the new one copied in and checked against its source, and both
+    recorded, the replacement as a change a person reported."""
+    root = Path(root).resolve()
+    new_file = Path(new_file).expanduser().resolve()
+    src = _inside(root, rel)
+    if not src.is_file():
+        raise ValueError(f"{rel} isn't in the batch")
+    if not new_file.is_file():
+        raise ValueError(f"There's no file at {new_file}")
+    if new_file == src.resolve():
+        raise ValueError("That's the file being replaced; choose the new one")
+    if not description.strip():
+        raise ValueError("Say what was done: how the new file was made, and with what")
+    target = (target or str(PurePosixPath(rel).with_name(new_file.name))).replace("\\", "/")
+    dest = _inside(root, target)
+    if dest.exists() and dest.resolve() != src.resolve():
+        raise ValueError(f"{target} is in the batch already")
+    who = approved_by or getpass.getuser()
+    before, new_sha = sha256(src), sha256(new_file)
+    quarantined = _free(_inside(root, f"{QUARANTINE}/{rel}"))
+    _move(src, quarantined)
+    events = [_event("quarantine", rel, quarantined.relative_to(root).as_posix(), before, before,
+                     f"backlog-kit {__version__}", who, "success",
+                     f"the original, replaced by {target}")]  # fmt: skip
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        part = dest.with_name(f".{dest.name}.backlog-kit-part")
+        shutil.copy2(new_file, part)
+        if sha256(part) != new_sha:
+            part.unlink()
+            raise ValueError("the copy doesn't match the new file; nothing was replaced")
+        part.rename(dest)
+    except (OSError, ValueError):
+        _move(quarantined, src)  # put the original back
+        events.append(_event("unquarantine", quarantined.relative_to(root).as_posix(), rel,
+                             before, before, f"backlog-kit {__version__}", who, "success",
+                             "put back: the replacement couldn't be copied in"))  # fmt: skip
+        _append(Path(history), events)
+        raise
+    events.append(_event(type_ or "capture", rel, target, before, new_sha,
+                         program.strip() or "not given", who, "success",
+                         f"Reported: {description.strip()}. Observed: copied in from "
+                         f"{new_file.name}, identical to it (SHA-256); the original set aside "
+                         f"in {QUARANTINE}/.", "reported"))  # fmt: skip
+    _append(Path(history), events)
+    result = {"target": target, "sheet": None}
+    if sheet and map_path and PurePosixPath(target).name != PurePosixPath(rel).name:
+        corrected = correct_sheet(sheet, map_path, {rel: target}, out_dir or Path(history).parent)
+        if corrected:
+            result["sheet"] = str(corrected)
+            _append(Path(history), [_event(
+                "metadata modification", str(sheet), str(corrected), sha256(Path(sheet)),
+                sha256(corrected), f"backlog-kit {__version__}", who, "success",
+                f"the sheet's name for {rel} changed to {target}; the original sheet unchanged",
+            )])  # fmt: skip
+    log(f"Replaced {rel} with {new_file.name}{f' as {target}' if target != rel else ''}")
+    return result

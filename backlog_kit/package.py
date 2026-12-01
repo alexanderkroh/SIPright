@@ -528,6 +528,20 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
             log(f"note  {identifier}: {note}")
         log(f"made  {target.name}: {len(files)} file{'s' if len(files) != 1 else ''}")
     batches = write_batches(out, BATCH_PROFILE if form == "zips" else MANIFESTS_PROFILE, manifest)
+    if inventory:  # the batch against its baseline, if it has one: the evidence goes with it
+        from backlog_kit import baseline
+
+        state = baseline.reconcile(Path(inventory).parent, inventory, history)
+        if state is not None:
+            baseline.write_changes(state, out / "reconciliation.csv")
+            missing = state["counts"]["unrecorded"]
+            log(
+                f"{state['total']} change{'s' if state['total'] != 1 else ''} since the "
+                f"baseline of {state['meta']['set_at']}"
+                + (f", {missing} not recorded: describe them first" if missing
+                   else ", all accounted for")
+                + f"; see {out / 'reconciliation.csv'}"
+            )  # fmt: skip
     csvio.write(out / "packages.csv", report, REPORT_FIELDS)
     made = sum(1 for r in report if r.get("package"))
     if copied:

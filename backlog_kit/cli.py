@@ -10,6 +10,8 @@ step can be checked, and corrected by hand, before the next.
         [--as manifests] [--base-url https://server/packages/]
     backlog-kit fix FOLDER --inventory inventory.csv --spec spec.yaml [--metadata --map]
     backlog-kit fix FOLDER --apply fixes.csv [--metadata --map] [--do]
+    backlog-kit baseline set inventory.csv [--note ...]   then later:
+    backlog-kit baseline compare inventory.csv   and   backlog-kit baseline record changes.csv
     backlog-kit app [--port 8765] [--no-browser]   (the same, in a page in your browser)
 """
 
@@ -108,6 +110,23 @@ def main(argv: list[str] | None = None) -> int:
                    "the fixes CSV)")  # fmt: skip
     p.add_argument("--do", action="store_true", help="make the changes; without it, a dry run")
 
+    p = sub.add_parser(
+        "baseline",
+        help="the state a batch started from, and every change since, accounted for",
+        description="set: freeze an inventory as the batch's baseline (a new one needs "
+        "--reason; the old one is kept). compare: every change since, and whether the history "
+        "accounts for it, into changes.csv. record: the changes in changes.csv described in "
+        "its type, description and program columns go into the history (undescribed ones as "
+        "observed).",
+    )
+    p.add_argument("action", choices=["set", "compare", "record"])
+    p.add_argument("csv", type=Path, help="an inventory (set, compare) or changes.csv (record)")
+    p.add_argument("--dir", type=Path, help="where the baseline and history are kept "
+                   "(default: the CSV's folder)")  # fmt: skip
+    p.add_argument("--note", default="", help="set: what this state is")
+    p.add_argument("--reason", default="", help="set: why a new baseline (if there is one)")
+    p.add_argument("-o", "--out", type=Path, help="compare: where to write the changes")
+
     p = sub.add_parser("app", help="the steps in a page in your browser, on this computer")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="print the address; don't open it")
@@ -173,6 +192,30 @@ def _run(a) -> int:
         if not (a.inventory and a.spec):
             raise ValueError("fix needs --inventory and --spec (or --apply FIXES_CSV)")
         fixes.propose(a.inventory, a.spec, a.out, sheet=a.metadata, map_path=a.map)
+    elif a.command == "baseline":
+        from backlog_kit import baseline
+        from backlog_kit.csvio import read as csvio_read
+
+        where = a.dir or a.csv.parent
+        history = where / "history.csv"
+        if a.action == "set":
+            baseline.establish(a.csv, where, note=a.note, reason=a.reason, history=history)
+        elif a.action == "compare":
+            result = baseline.reconcile(where, a.csv, history)
+            if result is None:
+                raise ValueError(f"there's no baseline in {where}: set one first")
+            out = a.out or where / "changes.csv"
+            baseline.write_changes(result, out)
+            c = result["counts"]
+            print(f"{result['total']} change{'s' if result['total'] != 1 else ''} since the "
+                  f"baseline of {result['meta']['set_at']}: {c['verified']} made by backlog-kit, "
+                  f"{c['reported']} described, {c['observed']} recorded without a description, "
+                  f"{c['unrecorded']} not recorded; see {out}")  # fmt: skip
+            return 1 if c["unrecorded"] else 0
+        else:
+            rows = [r for r in csvio_read(a.csv) if r.get("status") == "unrecorded"]
+            n = baseline.record(rows, history)
+            print(f"{n} change{'s' if n != 1 else ''} recorded in {history}")
     elif a.command == "app":
         from backlog_kit import app
 

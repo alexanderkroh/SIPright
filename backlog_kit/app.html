@@ -138,6 +138,25 @@
   .applybar { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin: 0.8rem 0 0.4rem; }
   .applybar .btn.primary { width: auto; padding-inline: 1.2rem; }
   .ok-text { color: var(--ok); } .err-text { color: var(--err); }
+  .check-full { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.86rem;
+                margin: 0.7rem 0 0; color: var(--slate); }
+  .check-full input { margin-top: 0.2rem; accent-color: var(--act); }
+  .base { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+          padding: 0.9rem 1.1rem; margin-bottom: 1rem; display: grid; gap: 0.5rem; }
+  .base p { margin: 0; }
+  .base .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  .changes td input, .changes td select, dialog textarea, dialog .field input, dialog select {
+    font: inherit; font-size: 0.86rem; padding: 0.3rem 0.45rem; border: 1px solid var(--line);
+    border-radius: 4px; background: var(--panel); width: 100%; }
+  .changes td.rec { min-width: 17rem; }
+  .changes td.rec > * + * { margin-top: 0.3rem; }
+  .status { font-size: 0.86rem; }
+  .status.verified, .status.reported { color: var(--ok); }
+  .status.observed { color: var(--warn); }
+  .rebase { display: grid; gap: 0.5rem; max-width: 34rem; }
+  .rebase[hidden] { display: none; }
+  dialog .dlg-body { padding: 0.9rem 1.1rem; display: grid; gap: 0.2rem; }
+  dialog textarea { min-height: 4.5rem; resize: vertical; }
   .pkg { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
          padding: 1.1rem 1.25rem; margin-bottom: 1rem; max-width: 46rem; }
   .pkg fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
@@ -208,6 +227,8 @@
         <button class="btn" type="button" data-pick="out">Choose</button></div>
     </div>
     <button class="btn primary" id="run" type="submit">Check batch</button>
+    <label class="check-full"><input type="checkbox" id="full"> Read every file again, not
+      trusting sizes and dates. Slower; do it once before submitting.</label>
     <div class="progress" id="progress" hidden>
       <span id="status"></span>
       <pre id="log" aria-live="polite"></pre>
@@ -240,6 +261,38 @@
       <button class="btn" value="cancel">Cancel</button>
       <span class="muted" id="pk-msg"></span>
       <button class="btn primary" type="button" id="pk-choose">Choose this folder</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="replace" aria-labelledby="rp-title">
+  <form method="dialog" id="rp-form">
+    <div class="dlg-head"><h2 id="rp-title">Replace a file</h2>
+      <p class="muted path" id="rp-old"></p></div>
+    <div class="dlg-body">
+      <div class="field"><label for="rp-file">New file</label>
+        <p class="hint">The rescan or new transfer, wherever it is. It's copied in; the original
+          is set aside in _removed, not deleted.</p>
+        <div class="pick"><input id="rp-file" required>
+          <button class="btn" type="button" data-pick="rp-file">Choose</button></div></div>
+      <div class="field"><label for="rp-target">Name in the batch</label>
+        <div class="pick"><input id="rp-target" required></div></div>
+      <div class="field"><label for="rp-type">What was done</label>
+        <select id="rp-type">
+          <option value="capture">Scanned or transferred again</option>
+          <option value="modification">Edited</option>
+          <option value="migration">Converted to another format</option>
+          <option value="normalization">Normalized</option>
+        </select></div>
+      <div class="field"><label for="rp-desc">How, in a sentence</label>
+        <textarea id="rp-desc" required placeholder="Rescanned at 600 dpi with an sRGB profile"></textarea></div>
+      <div class="field"><label for="rp-prog">Equipment or software</label>
+        <input id="rp-prog" placeholder="Epson Expression 12000XL, SilverFast 9"></div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <span class="muted" id="rp-msg"></span>
+      <button class="btn primary" type="submit" value="replace">Replace</button>
     </div>
   </form>
 </dialog>
@@ -296,6 +349,7 @@ const PICKS = {
   spec: { title: "Choose the specifications", want: "config" },
   map: { title: "Choose the column map", want: "config" },
   out: { title: "Choose where to save results", folder: true },
+  "rp-file": { title: "Choose the new file", want: "any" },
 };
 async function openPicker(target) {
   const p = PICKS[target];
@@ -330,6 +384,10 @@ async function listFolder(path) {
 function showEnd(input) { input.title = input.value; input.scrollLeft = input.scrollWidth; }
 function choose(path) {
   $(picker.target).value = path; showEnd($(picker.target));
+  if (picker.target === "rp-file") {
+    const old = replacing.path, folder = old.includes("/") ? old.slice(0, old.lastIndexOf("/") + 1) : "";
+    $("rp-target").value = folder + path.split(/[\\/]/).pop();
+  }
   if (picker.target === "folder") suggestOut();
   if (picker.target === "out") state.outTouched = true;
   $("picker").close();
@@ -355,7 +413,9 @@ async function run(kind, body) {
   showError(""); $("run").disabled = true;
   const actions = [...document.querySelectorAll("button.act")];
   actions.forEach((b) => { b.disabled = true; });
-  const verb = { check: "Checking", package: "Packaging", fixes: "Finding fixes", apply: "Applying fixes" }[kind];
+  const verb = { check: body && body.full ? "Reading every file" : "Checking", package: "Packaging",
+    fixes: "Finding fixes", apply: "Applying fixes", record: "Recording", baseline: "Setting the baseline",
+    replace: "Replacing" }[kind];
   $("progress").hidden = false; $("log").textContent = "";
   $("status").textContent = `${verb} ...`;
   try {
@@ -377,7 +437,9 @@ async function run(kind, body) {
 $("slip").addEventListener("submit", async (e) => {
   e.preventDefault();
   const result = await run("check", { folder: $("folder").value.trim(), out: $("out").value.trim(),
-    spec: $("spec").value.trim(), sheet: $("sheet").value.trim(), map_path: $("map").value.trim() });
+    spec: $("spec").value.trim(), sheet: $("sheet").value.trim(), map_path: $("map").value.trim(),
+    full: $("full").checked });
+  $("full").checked = false;
   if (result) { state.result = result; state.pkg = null; state.fixes = null; state.fresh = true; render(); }
 });
 
@@ -432,6 +494,7 @@ function render() {
     ["metadata", "Metadata", r.matched ? meta : null],
     ["duplicates", "Duplicates", r.duplicate_groups],
     ["fixes", "Fixes", state.fixes ? state.fixes.fixes.filter((f) => f.status === "ready").length : null],
+    ["changes", "Changes", r.baseline ? r.baseline.total : null],
     ["history", "History", r.history.length || null],
     ["package", "Package", null],
   ];
@@ -443,8 +506,8 @@ function render() {
   rep.append(bar);
   const panel = h("div", { role: "tabpanel" });
   rep.append(panel);
-  ({ problems, metadata, duplicates, fixes: fixesPanel, history: historyPanel,
-     package: packagePanel })[state.tab](panel, r);
+  ({ problems, metadata, duplicates, fixes: fixesPanel, changes: changesPanel,
+     history: historyPanel, package: packagePanel })[state.tab](panel, r);
 }
 
 function fileDetail(path, r) {
@@ -613,12 +676,130 @@ function fixesPanel(panel, r) {
     h("div", { class: "section-head" }, h("h3", {}, "To do by hand"), h("span", { class: "muted" },
       "No tool should do these: the result would pass the check without being right.")),
     h("div", { class: "group" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "File"),
-      h("th", {}, "What to do"))),
-      h("tbody", {}, hand.map((f) => h("tr", {}, h("td", { class: "path" }, f.path), h("td", {}, f.why)))))));
+      h("th", {}, "What to do"), h("th", {}, h("span", { class: "muted" }, "Done it?")))),
+      h("tbody", {}, hand.map((f, i) => h("tr", {}, h("td", { class: "path" }, f.path), h("td", {}, f.why),
+        h("td", {}, !REPLACEABLE.has(f.rule) || hand.slice(0, i).some((g) => g.path === f.path && REPLACEABLE.has(g.rule)) ? null :
+          h("button", { class: "btn act", type: "button", onclick: () => openReplace(f.path, r) },
+            "Replace with"))))))));
 }
 
-const EVENT_NAMES = { "filename change": "Renamed or moved", migration: "Rewrapped",
-  quarantine: "Set aside", "metadata modification": "Sheet corrected" };
+// ---- replacing a file by hand ----
+// Problems with a file's content, which a new file (a rescan, a new transfer) can put right
+const REPLACEABLE = new Set(["dpi", "bit_depth", "color_mode", "icc_profile", "compression",
+  "extension", "images_in_file", "sample_rate", "bwf", "audio_codec", "video_codec", "pixel_format"]);
+const replacing = { path: "", r: null };
+function openReplace(path, r) {
+  Object.assign(replacing, { path, r });
+  $("rp-old").textContent = `Replacing ${path}`;
+  ["rp-file", "rp-target", "rp-desc", "rp-prog"].forEach((id) => { $(id).value = ""; });
+  $("rp-target").value = path; $("rp-msg").textContent = "";
+  $("replace").showModal();
+}
+$("rp-form").addEventListener("submit", async (e) => {
+  if (e.submitter && e.submitter.value === "cancel") return;
+  e.preventDefault();
+  const r = replacing.r;
+  $("replace").close();
+  const res = await run("replace", { folder: r.folder, out: r.out, spec: $("spec").value.trim(),
+    sheet: $("sheet").value.trim(), map_path: $("map").value.trim(), path: replacing.path,
+    new_file: $("rp-file").value.trim(), target: $("rp-target").value.trim(),
+    type: $("rp-type").value, description: $("rp-desc").value.trim(), program: $("rp-prog").value.trim() });
+  if (!res) return;
+  state.result = res.check;
+  if (res.replaced.sheet) { $("sheet").value = res.replaced.sheet; showEnd($("sheet")); }
+  state.fixes = null; state.tab = "changes"; state.fresh = true; render();
+});
+
+// ---- changes since the baseline ----
+const KIND_NAMES = { changed: "Changed", renamed: "Renamed or moved", removed: "Removed", added: "Added" };
+const STATUS_NAMES = { verified: "Made and checked by the app", reported: "Described",
+  observed: "Recorded, not described", unrecorded: "Not recorded" };
+const TYPE_NAMES = { capture: "Scanned or transferred again", modification: "Edited",
+  migration: "Converted to another format", normalization: "Normalized", "filename change": "Renamed or moved",
+  creation: "Made new", deletion: "Deleted", "metadata modification": "Metadata changed" };
+const when = (t) => (t || "").replace("T", " ").replace("+00:00", " UTC");
+
+function changesPanel(panel, r) {
+  const b = r.baseline;
+  const spec = $("spec").value.trim(), sheet = $("sheet").value.trim(), map = $("map").value.trim();
+  const base = { folder: r.folder, out: r.out, spec, sheet, map_path: map };
+  if (!b) { panel.append(h("p", { class: "note" }, "There's no baseline yet. Check the batch to set one.")); return; }
+  const m = b.meta;
+  const rebase = h("form", { class: "rebase", hidden: true, onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await run("baseline", { ...base, reason: rebase.querySelector("#rb-reason").value.trim(),
+      note: rebase.querySelector("#rb-note").value.trim() });
+    if (res) { state.result = res; state.fresh = true; render(); }
+  } },
+    h("div", { class: "field" }, h("label", { for: "rb-reason" }, "Why set a new baseline?"),
+      h("p", { class: "hint" }, "The batch as it is now becomes the starting point. The old baseline is kept, and this is recorded."),
+      h("div", { class: "pick" }, h("input", { id: "rb-reason", required: true, placeholder: "Corrected batch received from the scanning team" }))),
+    h("div", { class: "field" }, h("label", { for: "rb-note" }, "Note"),
+      h("div", { class: "pick" }, h("input", { id: "rb-note", placeholder: "Optional" }))),
+    h("div", {}, h("button", { class: "btn primary act", type: "submit" }, "Set the new baseline")));
+  panel.append(h("section", { class: "base" },
+    h("p", {}, h("b", {}, "Baseline: "), `${when(m.set_at)}, set by ${m.set_by}`,
+      m.note ? ` (${m.note})` : "", m.reason ? `. Reason: ${m.reason}` : "", `. ${plural(m.files, "file")}, ${bytes(m.bytes)}.`),
+    h("p", { class: "muted" }, m.verified_at && m.verified_at !== m.set_at
+      ? `Every file last read again and compared: ${when(m.verified_at)}.`
+      : "Every file hasn't been read again since the baseline was set. Do it once before submitting: quick checks trust sizes and dates, which corruption doesn't change."),
+    h("div", { class: "row" },
+      h("button", { class: "btn act", type: "button", onclick: async () => {
+        const res = await run("check", { ...base, full: true });
+        if (res) { state.result = res; state.fresh = true; render(); }
+      } }, "Read every file again now"),
+      h("button", { class: "btn quiet", type: "button", onclick: () => { rebase.hidden = !rebase.hidden; } },
+        "Set a new baseline")),
+    rebase));
+
+  const open = b.changes.filter((c) => c.status === "unrecorded");
+  const fresh = state.fresh ? " fresh" : ""; state.fresh = false;
+  let cls = "ok", title = "No changes since the baseline";
+  if (b.total && !open.length) title = `All ${plural(b.total, "change")} since the baseline accounted for`;
+  if (open.length) { cls = "warn"; title = `${fmt(open.length)} of ${plural(b.total, "change")} since the baseline not recorded`; }
+  panel.append(h("section", { class: `verdict ${cls}${fresh}` }, h("h2", {}, title),
+    h("p", {}, open.length ? "Say what was done to each, so the history is complete before you submit."
+      : b.total ? "Every difference from the baseline is explained by the history." : "The batch is exactly as it was when the baseline was set.")));
+  if (!b.total) return;
+
+  const inputs = {};
+  const rows = b.changes.map((c) => {
+    let rec;
+    if (c.status === "unrecorded") {
+      const type = h("select", { "aria-label": `What was done to ${c.new_path || c.path}` },
+        Object.entries(TYPE_NAMES).map(([v, l]) => h("option", { value: v, selected: v === c.suggested || null }, l)));
+      const desc = h("input", { placeholder: "What was done, in a sentence", "aria-label": "What was done" });
+      const prog = h("input", { placeholder: "Equipment or software", "aria-label": "Equipment or software" });
+      inputs[c.id] = { type, desc, prog };
+      rec = h("td", { class: "rec" }, type, desc, prog);
+    } else {
+      rec = h("td", {}, h("span", { class: `status ${c.status}` }, STATUS_NAMES[c.status]),
+        c.explained_by ? h("div", { class: "muted", style: "font-size: 0.82rem" }, c.explained_by) : null);
+    }
+    return h("tr", {}, h("td", { class: "what" }, KIND_NAMES[c.kind]),
+      h("td", { class: "path" }, c.path || "", c.path && c.new_path && c.new_path !== c.path ? h("div", { class: "muted" }, `now ${c.new_path}`) : null,
+        !c.path ? c.new_path : null),
+      h("td", {}, (c.observed || []).join("; ") || "", c.now ? h("div", { class: "muted" }, `Checked now: ${c.now}`) : null),
+      rec);
+  });
+  panel.append(h("div", { class: "group fixlist changes" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {}, "Change"), h("th", {}, "File"), h("th", {}, "Seen by the app"), h("th", {}, "Record"))),
+    h("tbody", {}, rows))));
+  if (open.length) panel.append(h("div", { class: "applybar" },
+    h("button", { class: "btn primary act", type: "button", onclick: async () => {
+      const changes = Object.entries(inputs).map(([id, x]) => ({ id, type: x.type.value,
+        description: x.desc.value.trim(), program: x.prog.value.trim() }));
+      const res = await run("record", { ...base, changes });
+      if (res) { state.result = res; state.fresh = true; render(); }
+    } }, `Save ${plural(open.length, "change")} to the history`),
+    h("span", { class: "muted" }, "A change saved without a description is recorded as seen but not described, so the history still shows it.")));
+}
+
+const EVENT_NAMES = { "filename change": "Renamed or moved", migration: "Converted or rewrapped",
+  quarantine: "Set aside", unquarantine: "Put back", "metadata modification": "Sheet corrected",
+  "message digest calculation": "Baseline set", "fixity check": "Every file read again",
+  capture: "Scanned or transferred again", modification: "Edited", normalization: "Normalized",
+  creation: "Made new", deletion: "Deleted" };
 
 function historyPanel(panel, r) {
   const a = state.applied; state.applied = null;
@@ -649,6 +830,10 @@ function packagePanel(panel, r) {
     panel.append(h("p", { class: "note" }, "Packaging needs the metadata sheet and a column map: choose them, check the batch again, then package it."));
     return;
   }
+  const unrec = r.baseline ? r.baseline.counts.unrecorded : 0;
+  if (unrec) panel.append(h("p", { class: "error-box" },
+    `${plural(unrec, "change")} since the baseline ${unrec === 1 ? "isn't" : "aren't"} recorded. `,
+    "Describe them under Changes before packaging, so each object's history is complete."));
   const form = h("form", { class: "pkg", onsubmit: async (e) => {
     e.preventDefault();
     const as = form.querySelector("input[name=as]:checked").value;
