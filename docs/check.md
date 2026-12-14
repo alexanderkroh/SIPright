@@ -6,10 +6,10 @@ rule exists. Nothing is changed. It exits with status 1 if any error was found, 
 scripts can stop on it.
 
 ```sh
-backlog-kit check inventory.csv --spec specs/meap-example.yaml -o issues.csv
+backlog-kit check inventory.csv --spec profiles/meap/spec.yaml -o issues.csv
 ```
 
-**The spec** is a YAML file ([example](../specs/meap-example.yaml)):
+**The spec** is a YAML file ([example](../profiles/meap/spec.yaml)):
 
 - `system_files`: patterns for clutter (`.DS_Store`, `Thumbs.db`, `._*`).
 - `filenames`: naming rules.

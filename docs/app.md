@@ -17,8 +17,11 @@ Keep the terminal window open while you use the page; press Ctrl+C there to stop
 **The page.** On the left, what to check:
 - **Batch folder**: the folder to check. Nothing in it is changed.
 - **Metadata sheet** (optional): a CSV or Excel file with a row for each object.
-- **Specifications** and **Column map**: the MEAP examples to begin with; choose your own
-  YAML files for another program.
+- **Policy profile**: the rules the batch is held to, the MEAP example to begin with. The
+  first check pins it to the batch; after that the batch keeps its rules, and the page says
+  if the profile has changed or another was chosen, with a way to switch (and a reason, which
+  is recorded). "Separate spec and map files instead" takes YAML files as before, with
+  nothing pinned. See [profiles](profiles.md).
 - **Save results in**: where the CSVs go. It starts as a folder named after the batch, under
   `backlog-kit` in your home folder.
 
@@ -27,6 +30,7 @@ the batch with its baseline. Tick **Read every file again** to re-read every fil
 new and changed ones (do it once before submitting). It shows:
 - a verdict: ready, ready with warnings to look at, or not ready, with the number of things
   to fix;
+- the profile the batch is held to, its version, and when it was pinned;
 - **Problems**: everything that doesn't meet the specifications, grouped by rule, errors
   first. Filter by errors or warnings, or search. Click a file to see what was read from it
   (format, resolution, bit depth, profile, codecs, checksum ...).

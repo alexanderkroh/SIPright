@@ -25,7 +25,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from backlog_kit import __version__, baseline, check, csvio, dupes, fixes, inventory, match, package
+from backlog_kit import (
+    __version__,
+    baseline,
+    check,
+    csvio,
+    dupes,
+    fixes,
+    inventory,
+    match,
+    package,
+    profiles,
+)
 
 HERE = Path(__file__).resolve().parent
 LIMIT = 20_000  # rows sent to the page per table; the CSV has the rest
@@ -33,12 +44,10 @@ SHEETS = {".csv", ".xlsx", ".xlsm"}
 CONFIGS = {".yaml", ".yml"}
 
 
-def example(kind: str, name: str) -> Path | None:
-    """An example spec or map: beside the package in a checkout, or inside it when installed."""
-    for p in (HERE.parent / kind / name, HERE / "examples" / kind / name):
-        if p.is_file():
-            return p
-    return None
+def default_profile() -> profiles.Profile | None:
+    """The profile chosen to begin with: the built-in MEAP example, or the first there is."""
+    found = profiles.available()
+    return next((p for p in found if p.builtin and p.id == "meap"), found[0] if found else None)
 
 
 class Job:
@@ -74,17 +83,28 @@ def _rows(path: Path, limit: int = LIMIT) -> tuple[list[dict], int]:
     return rows[:limit], len(rows)
 
 
-def run_check(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_path: str = "",
-              full: bool = False):  # fmt: skip
+def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
+              map_path: str = "", full: bool = False, profile: str = ""):  # fmt: skip
     """inventory, check, dupes and (with a sheet) match, into the output folder; and the batch
     against its baseline (set at the first check). ``full`` reads every file again rather than
-    reusing checksums of files whose size and date haven't changed."""
+    reusing checksums of files whose size and date haven't changed.
+
+    With a profile, the first check pins it to the batch, and every later step uses the pinned
+    copy, whatever is chosen then; a different choice is reported, and switched to only on
+    request (run_profile). Without one, the spec and map files given are used as they are."""
     root, out_dir = Path(folder).expanduser(), Path(out).expanduser()
     if not root.is_dir():
         raise ValueError(f"There's no folder at {root}")
+    chosen = profiles.find(profile) if profile else None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if chosen is not None and profiles.pinned(out_dir)[0] is None:
+        job.log("Pinning the profile to this batch:", chosen.label())
+        profiles.pin(chosen, out_dir, history=out_dir / "history.csv", log=job.log)
+    spec, map_path = profiles.rules(out_dir, spec, map_path)
+    if not spec:
+        raise ValueError("Choose a profile, or a spec file, to check the batch against.")
     if not Path(spec).expanduser().is_file():
         raise ValueError(f"There's no spec at {spec}")
-    out_dir.mkdir(parents=True, exist_ok=True)
     inv = out_dir / "inventory.csv"
     previous = inv if inv.is_file() and not full else None
     if previous:  # checksums of unchanged files are reused, so a second check is quick
@@ -143,11 +163,17 @@ def run_check(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_p
         "history": _rows(out_dir / "history.csv")[0],
         "baseline": state,
         "full": full,
+        "profile": profiles.status(out_dir),
+        "chosen": chosen.view() if chosen else None,
+        "rules": {"spec": str(spec), "map": str(map_path)},
     }
 
 
 def run_package(job: Job, folder: str, out: str, sheet: str, map_path: str, form: str = "zips",
                 base_url: str = ""):  # fmt: skip
+    _, map_path = profiles.rules(Path(out).expanduser(), "", map_path)
+    if not map_path:
+        raise ValueError("Packaging needs a column map: this batch's profile has none.")
     out_dir = Path(out).expanduser() / ("packages" if form == "zips" else "manifests")
     inv = Path(out).expanduser() / "inventory.csv"
     result = package.run(
@@ -162,6 +188,7 @@ def run_package(job: Job, folder: str, out: str, sheet: str, map_path: str, form
 def run_fixes(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_path: str = ""):
     """What can be fixed, from the last check's inventory."""
     out_dir = Path(out).expanduser()
+    spec, map_path = profiles.rules(out_dir, spec, map_path)
     inv = out_dir / "inventory.csv"
     if not inv.is_file():
         raise ValueError("Check the batch first; fixes are worked out from what it found.")
@@ -176,6 +203,7 @@ def run_apply(job: Job, folder: str, out: str, spec: str, ids: list, sheet: str 
               map_path: str = ""):  # fmt: skip
     """The approved fixes, then the batch checked again."""
     out_dir = Path(out).expanduser()
+    spec, map_path = profiles.rules(out_dir, spec, map_path)
     if not ids:
         raise ValueError("Choose at least one fix to apply.")
     done = fixes.apply(Path(folder).expanduser(), out_dir / "fixes.csv", out_dir / "history.csv",
@@ -226,6 +254,7 @@ def run_replace(job: Job, folder: str, out: str, spec: str, path: str, new_file:
                 sheet: str = "", map_path: str = ""):  # fmt: skip
     """A file replaced by a new one (a rescan, say), recorded; then the batch again."""
     out_dir = Path(out).expanduser()
+    spec, map_path = profiles.rules(out_dir, spec, map_path)
     done = fixes.replace(Path(folder).expanduser(), path, new_file, out_dir / "history.csv",
                          target=target, type_=type, description=description, program=program,
                          sheet=Path(sheet).expanduser() if sheet else None,
@@ -235,8 +264,20 @@ def run_replace(job: Job, folder: str, out: str, spec: str, path: str, new_file:
     return {"replaced": done, "check": again}
 
 
+def run_profile(job: Job, folder: str, out: str, profile: str, reason: str, sheet: str = ""):
+    """The batch moved to another profile, or a newer version of its own, for a reason that's
+    recorded; the old pinned copy is kept. Then the batch checked against it."""
+    out_dir = Path(out).expanduser()
+    if profiles.pinned(out_dir)[0] is None:
+        raise ValueError("This batch has no profile yet: check it to pin one.")
+    profiles.pin(profiles.find(profile), out_dir, history=out_dir / "history.csv",
+                 reason=reason, log=job.log)  # fmt: skip
+    return run_check(job, folder, out, sheet=sheet)
+
+
 TASKS = {"check": run_check, "package": run_package, "fixes": run_fixes, "apply": run_apply,
-         "record": run_record, "baseline": run_baseline, "replace": run_replace}  # fmt: skip
+         "record": run_record, "baseline": run_baseline, "replace": run_replace,
+         "profile": run_profile}  # fmt: skip
 
 
 def browse(path: str, want: str) -> dict:
@@ -324,13 +365,16 @@ class App:
         threading.Thread(target=work, daemon=True).start()
 
     def defaults(self) -> dict:
-        spec, mapping = example("specs", "meap-example.yaml"), example("maps", "meap-example.yaml")
+        first = default_profile()
         return {
             "version": __version__,
             "home": str(Path.home()),
             "out_base": str(Path.home() / "backlog-kit"),
-            "spec": str(spec) if spec else "",
-            "map": str(mapping) if mapping else "",
+            "profiles": [p.view() for p in profiles.available()],
+            "profile": str(first.path) if first else "",
+            "profiles_dir": str(profiles.user_dir()),
+            "spec": str(first.spec) if first else "",
+            "map": str(first.map) if first and first.map else "",
         }
 
     def _handler(self):
@@ -375,6 +419,8 @@ class App:
                 try:
                     if url.path == "/api/defaults":
                         return self._json(200, app.defaults())
+                    if url.path == "/api/profiles":
+                        return self._json(200, [p.view() for p in profiles.available()])
                     if url.path == "/api/browse":
                         return self._json(200, browse(q.get("path", ""), q.get("want", "")))
                     if url.path.startswith("/api/jobs/"):

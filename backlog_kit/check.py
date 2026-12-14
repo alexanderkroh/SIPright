@@ -1,6 +1,6 @@
 """check: an inventory against a spec, every problem on its own row.
 
-Reads inventory.csv and a spec (YAML; see specs/meap-example.yaml) and writes issues.csv:
+Reads inventory.csv and a spec (YAML; see profiles/meap/spec.yaml) and writes issues.csv:
 which file, which rule, what was expected, what was found, and how serious. Nothing is
 changed. Open issues.csv in a spreadsheet, sort by rule, and the patterns show: one camera
 set to 300 dpi, one batch saved as JPEG.

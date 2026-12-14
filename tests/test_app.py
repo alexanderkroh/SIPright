@@ -69,7 +69,8 @@ def test_only_this_computer_and_its_own_page_get_in(app):
 
 def test_defaults_and_browsing(app, tmp_path):
     status, d = call(app, "/api/defaults")
-    assert status == 200 and d["spec"].endswith("meap-example.yaml") and d["map"]
+    assert status == 200 and d["spec"].endswith("spec.yaml") and d["map"]
+    assert d["profile"].endswith("meap") and any(p["builtin"] for p in d["profiles"])
     (tmp_path / "batch").mkdir()
     (tmp_path / "sheet.xlsx").write_bytes(b"")
     (tmp_path / "notes.txt").write_text("")
@@ -119,6 +120,41 @@ def test_check_then_package_through_the_page(app, delivery, tmp_path, needs_ffmp
     assert (out / "manifests" / "meap1234_ph_0001.checkm").is_file()
 
 
+def test_a_profile_is_pinned_and_switched_through_the_page(app, delivery, tmp_path):
+    from backlog_kit import profiles
+
+    mine = profiles.duplicate(profiles.find("meap"), "Ours")
+    out = tmp_path / "results"
+    base = {"folder": str(delivery), "out": str(out), "spec": "", "sheet": "", "map_path": ""}
+    r = wait(app, call(app, "/api/run/check", {**base, "profile": str(mine.path)})[1])["result"]
+    deep = sum(i["rule"] == "folder depth" for i in r["issues"])
+    assert deep and r["profile"]["name"] == "Ours" and r["profile"]["state"] == "same"
+    assert r["baseline"]["meta"]["profile"]["checksum"] == mine.checksum
+    assert r["rules"]["spec"] == str(out / "profile" / "spec.yaml")
+
+    # The profile is relaxed, or another chosen: the batch keeps its rules, and says so
+    spec = mine.spec.read_text().replace("max_depth: 1", "max_depth: 2")
+    mine.spec.write_text(spec)
+    meap = str(profiles.find("meap").path)
+    r = wait(app, call(app, "/api/run/check", {**base, "profile": meap})[1])["result"]
+    assert sum(i["rule"] == "folder depth" for i in r["issues"]) == deep
+    assert r["profile"]["state"] == "changed" and r["chosen"]["id"] == "meap"
+
+    # Switching takes a reason, and is recorded
+    job = wait(app, call(app, "/api/run/profile", {**base, "profile": str(mine.path),
+                                                   "reason": ""})[1])  # fmt: skip
+    assert job["status"] == "failed" and "Say why" in job["error"]
+    job = wait(app, call(app, "/api/run/profile", {**base, "profile": str(mine.path),
+                                                   "reason": "depth relaxed"})[1])  # fmt: skip
+    r = job["result"]
+    assert job["status"] == "done" and r["profile"]["state"] == "same"
+    assert not any(i["rule"] == "folder depth" for i in r["issues"])
+    assert r["history"][-1]["type"] == "policy assignment"
+    assert "depth relaxed" in r["history"][-1]["detail"]
+    listed = [p["name"] for p in call(app, "/api/profiles")[1]]
+    assert listed == [profiles.find("meap").name, "Ours"]
+
+
 def test_problems_are_explained(app, tmp_path):
     job = wait(app, call(app, "/api/run/check", {"folder": str(tmp_path / "nowhere"),
                                                   "out": str(tmp_path / "o"),
@@ -145,13 +181,14 @@ def test_one_run_at_a_time(app, tmp_path, monkeypatch):
     assert wait(app, first[1])["status"] == "done"
 
 
-def test_the_examples_are_found_installed_or_not(tmp_path, monkeypatch):
-    assert appmod.example("specs", "meap-example.yaml").is_file()
-    monkeypatch.setattr(appmod, "HERE", tmp_path / "pkg")
-    (tmp_path / "pkg/examples/maps").mkdir(parents=True)
-    (tmp_path / "pkg/examples/maps/meap-example.yaml").write_text("files: File Name\n")
-    assert appmod.example("maps", "meap-example.yaml").parent.name == "maps"
-    assert appmod.example("specs", "meap-example.yaml") is None
+def test_the_built_in_profiles_are_found_installed_or_not(tmp_path, monkeypatch):
+    from backlog_kit import profiles
+
+    assert (profiles.builtin_dir() / "meap" / "spec.yaml").is_file()
+    monkeypatch.setattr(profiles, "HERE", tmp_path / "pkg")
+    assert profiles.builtin_dir() is None
+    (tmp_path / "pkg/examples/profiles/meap").mkdir(parents=True)
+    assert profiles.builtin_dir() == tmp_path / "pkg/examples/profiles"
 
 
 def test_fixes_through_the_page(app, delivery, tmp_path, needs_ffmpeg):

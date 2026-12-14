@@ -12,8 +12,8 @@ from backlog_kit.objects import Index, sequence_problems, split_names
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(__file__).parent / "data"
-SPEC = ROOT / "specs/meap-example.yaml"
-MAP = ROOT / "maps/meap-example.yaml"
+SPEC = ROOT / "profiles/meap/spec.yaml"
+MAP = ROOT / "profiles/meap/map.yaml"
 quiet = {"log": lambda *_: None}
 
 

@@ -2,17 +2,21 @@
 step can be checked, and corrected by hand, before the next.
 
     backlog-kit inventory FOLDER -o inventory.csv [--previous old.csv] [--md5]
-    backlog-kit check inventory.csv --spec specs/meap-example.yaml -o issues.csv
+    backlog-kit check inventory.csv --spec profiles/meap/spec.yaml -o issues.csv
     backlog-kit dupes inventory.csv -o duplicates.csv
-    backlog-kit match inventory.csv --metadata sheet.xlsx --map maps/meap-example.yaml
+    backlog-kit match inventory.csv --metadata sheet.xlsx --map profiles/meap/map.yaml
     backlog-kit apply FOLDER duplicates.csv [--do] [--delete]
-    backlog-kit package FOLDER --metadata sheet.xlsx --map maps/meap-example.yaml -o packages/
+    backlog-kit package FOLDER --metadata sheet.xlsx --map profiles/meap/map.yaml -o packages/
         [--as manifests] [--base-url https://server/packages/]
     backlog-kit fix FOLDER --inventory inventory.csv --spec spec.yaml [--metadata --map]
     backlog-kit fix FOLDER --apply fixes.csv [--metadata --map] [--do]
     backlog-kit baseline set inventory.csv [--note ...]   then later:
     backlog-kit baseline compare inventory.csv   and   backlog-kit baseline record changes.csv
+    backlog-kit profile list | show DIR | duplicate PROFILE --as NAME | pin PROFILE DIR [--reason]
     backlog-kit app [--port 8765] [--no-browser]   (the same, in a page in your browser)
+
+Where a step takes --spec or --map, --profile NAME gives both from a policy profile; and a
+results folder with a pinned profile (backlog-kit profile pin) always uses that one.
 """
 
 import argparse
@@ -44,7 +48,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("check", help="an inventory against a spec")
     p.add_argument("inventory", type=Path)
-    p.add_argument("--spec", type=Path, required=True)
+    p.add_argument("--spec", type=Path)
+    p.add_argument("--profile", help="a policy profile's name or folder, in place of --spec")
     p.add_argument("-o", "--out", type=Path, default=Path("issues.csv"))
 
     p = sub.add_parser("dupes", help="files with the same contents")
@@ -58,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--map", type=Path, help="a column map: the file column, file count and object naming"
     )
+    p.add_argument("--profile", help="a policy profile's name or folder, in place of --map")
     p.add_argument("--ignore-extension", action="store_true")
     p.add_argument("--kind", action="append", help="only these kinds (image, audio, video...)")
     p.add_argument("-o", "--out", type=Path, default=Path("orphans.csv"))
@@ -76,7 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("folder", type=Path)
     p.add_argument("--metadata", type=Path, required=True)
-    p.add_argument("--map", type=Path, required=True)
+    p.add_argument("--map", type=Path)
+    p.add_argument("--profile", help="a policy profile's name or folder, in place of --map")
     p.add_argument("--inventory", type=Path, help="reuse its checksums and formats")
     p.add_argument(
         "--base-url", help="the web address the packages will be served from, for the manifests"
@@ -104,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--spec", type=Path, help="the spec check was run against")
     p.add_argument("--metadata", type=Path, help="the metadata sheet, for page numbers and names")
     p.add_argument("--map", type=Path, help="the column map for the sheet")
+    p.add_argument("--profile", help="a policy profile's name or folder, for --spec and --map")
     p.add_argument("-o", "--out", type=Path, default=Path("fixes.csv"))
     p.add_argument("--apply", type=Path, metavar="FIXES_CSV", help="apply the approved fixes")
     p.add_argument("--history", type=Path, help="where to record changes (default: beside "
@@ -127,6 +135,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reason", default="", help="set: why a new baseline (if there is one)")
     p.add_argument("-o", "--out", type=Path, help="compare: where to write the changes")
 
+    p = sub.add_parser(
+        "profile",
+        help="policy profiles: a spec and column map, bundled, and pinned to a batch",
+        description="list: the profiles there are. show DIR: the profile a results folder is "
+        "pinned to, and whether it has changed since. duplicate PROFILE --as NAME: a copy to "
+        "change, in your profiles folder. pin PROFILE DIR: hold the batch whose results are in "
+        "DIR to this profile from now on (changing profiles needs --reason).",
+    )
+    p.add_argument("action", choices=["list", "show", "duplicate", "pin"])
+    p.add_argument("args", nargs="*", help="show: DIR; duplicate: PROFILE; pin: PROFILE DIR")
+    p.add_argument("--as", dest="name", help="duplicate: the new profile's name")
+    p.add_argument("--reason", default="", help="pin: why the batch is changing profiles")
+
     p = sub.add_parser("app", help="the steps in a page in your browser, on this computer")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="print the address; don't open it")
@@ -143,7 +164,45 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
+def _rules(a, folder=None) -> None:
+    """--spec and --map from --profile; or, when the results folder has a pinned profile,
+    from that, since a batch is held to the rules it started with."""
+    from backlog_kit import profiles
+
+    if getattr(a, "profile", None):
+        prof = profiles.find(a.profile)
+        if hasattr(a, "spec") and not a.spec:
+            a.spec = prof.spec
+        if hasattr(a, "map") and not a.map:
+            a.map = prof.map
+    pinned, meta = profiles.pinned(folder) if folder is not None else (None, None)
+    if pinned is None:
+        return
+    given = [getattr(a, k, None) for k in ("spec", "map")]
+    if any(g and Path(g).resolve().parent != pinned.path for g in given):
+        print(f"backlog-kit: {folder} is pinned to {meta['name']} v{meta['version']}; using "
+              "that (see backlog-kit profile show)", file=sys.stderr)  # fmt: skip
+    if hasattr(a, "spec"):
+        a.spec = pinned.spec
+    if hasattr(a, "map"):
+        a.map = pinned.map
+
+
+def _results(a) -> Path | None:
+    """The folder a step's results are kept in, where a pinned profile would be."""
+    if a.command in ("check", "match"):
+        return a.inventory.parent
+    if a.command == "package":
+        return a.inventory.parent if a.inventory else None
+    if a.command == "fix":
+        src = a.apply or a.inventory
+        return src.parent if src else None
+    return None
+
+
 def _run(a) -> int:
+    if a.command in ("check", "match", "package", "fix"):
+        _rules(a, _results(a))
     if a.command == "inventory":
         from backlog_kit import inventory
 
@@ -153,6 +212,8 @@ def _run(a) -> int:
     elif a.command == "check":
         from backlog_kit import check
 
+        if not a.spec:
+            raise ValueError("check needs --spec or --profile")
         counts = check.run(a.inventory, a.spec, a.out)
         return 1 if any(sev == "error" for sev, _ in counts) else 0
     elif a.command == "dupes":
@@ -177,6 +238,8 @@ def _run(a) -> int:
     elif a.command == "package":
         from backlog_kit import package
 
+        if not a.map:
+            raise ValueError("package needs --map, or a --profile with a column map")
         package.run(a.folder, a.metadata, a.map, a.out, a.inventory, a.base_url, form=a.form)
     elif a.command == "fix":
         from backlog_kit import fixes
@@ -216,10 +279,50 @@ def _run(a) -> int:
             rows = [r for r in csvio_read(a.csv) if r.get("status") == "unrecorded"]
             n = baseline.record(rows, history)
             print(f"{n} change{'s' if n != 1 else ''} recorded in {history}")
+    elif a.command == "profile":
+        return _profile(a)
     elif a.command == "app":
         from backlog_kit import app
 
         return app.main(a.port, open_browser=not a.no_browser)
+    return 0
+
+
+def _profile(a) -> int:
+    from backlog_kit import profiles
+
+    need = {"list": 0, "show": 1, "duplicate": 1, "pin": 2}[a.action]
+    if len(a.args) != need:
+        raise ValueError(f"profile {a.action} takes {need} argument{'s' if need != 1 else ''}")
+    if a.action == "list":
+        for p in profiles.available():
+            kind = "built in" if p.builtin else "yours"
+            print(f"{p.label():40}  {kind:8}  {p.path}")
+        print(f"Your profiles are kept in {profiles.user_dir()}")
+    elif a.action == "show":
+        st = profiles.status(Path(a.args[0]))
+        if st is None:
+            print(f"No profile is pinned in {a.args[0]}")
+            return 1
+        print(f"{st['name']} v{st['version']}, pinned {st['pinned_at']} by {st['pinned_by']}")
+        print(f"  from {st['source']}")
+        notes = {
+            "same": "  unchanged since it was pinned",
+            "changed": f"  it has changed since (now v{(st['latest'] or {}).get('version')}); "
+            "pin it again, with a reason, to use the new rules",
+            "missing": "  the profile it came from is no longer there; the pinned copy is used",
+            "unreadable": "  the profile it came from can no longer be read",
+            "altered": "  the pinned copy has been edited by hand since it was pinned",
+        }
+        print(notes[st["state"]])
+    elif a.action == "duplicate":
+        if not a.name:
+            raise ValueError("profile duplicate needs --as NAME")
+        new = profiles.duplicate(profiles.find(a.args[0]), a.name)
+        print(f"{new.label()}, based on {new.based_on}, is in {new.path}")
+    else:
+        out = Path(a.args[1])
+        profiles.pin(profiles.find(a.args[0]), out, history=out / "history.csv", reason=a.reason)
     return 0
 
 

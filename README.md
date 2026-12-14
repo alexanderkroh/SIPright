@@ -11,12 +11,13 @@ without asking twice.
 | Step | What it does | Writes |
 | --- | --- | --- |
 | `inventory` | Every file: path, size, date, SHA-256 (and MD5), format, and the properties a spec cares about (resolution, bit depth, colour profile, pyramid TIFFs, codec, pixel format, sample rate, bit rate, Broadcast WAV or not) | `inventory.csv` |
-| `check` | The inventory against a spec, such as [specs/meap-example.yaml](specs/meap-example.yaml): wrong formats, low resolution, missing colour profiles, compressed "preservation" files, missing access copies, clutter, file and folder names, folders nested too deep | `issues.csv` |
+| `check` | The inventory against a spec, such as [profiles/meap/spec.yaml](profiles/meap/spec.yaml): wrong formats, low resolution, missing colour profiles, compressed "preservation" files, missing access copies, clutter, file and folder names, folders nested too deep | `issues.csv` |
 | `dupes` | Files with identical contents, grouped, with a suggestion of which copy to keep | `duplicates.csv` |
 | `match` | The inventory against a metadata spreadsheet (CSV or Excel): files no row describes, rows whose files aren't there, file counts that don't agree, multi-page objects with missing or badly numbered pages | `orphans.csv` |
 | `apply` | Carries out decisions someone wrote in a CSV (remove, move, rename): a dry run unless you say `--do`; removals go to a quarantine folder; every action logged | a log CSV |
 | `fix` | Fixes for what `check` found: renames, clutter and copies set aside, misfiled files moved, FFV1 rewrapped into `.mkv`, each verified; what needs a tool, with the command; and what only a person should do. Every change recorded as a PREMIS event | `fixes.csv`, `history.csv` |
 | `baseline` | The state a batch started from, and every change since: changed, renamed, removed or added, each matched to the history (made by the app, described by a person, or not yet recorded); a full re-read catches silent corruption | `baseline.csv`, `changes.csv` |
+| `profile` | A policy, bundled: the spec, the column map and what the policy is, chosen once per batch and pinned to it, so a batch is always held to the rules it started with; changing them is deliberate and recorded | `profile/` |
 | `package` | Objects for the Merritt repository: each with its files, METS (identifier, MIME types, checksums, order), MODS from the spreadsheet and Merritt's `mrt-erc.txt`, as zips or as object manifests Merritt checks file by file, plus batch manifests within Merritt's limits | `packages/` |
 | `app` | All of the steps from a page in your browser, running on your own computer | the same files |
 
@@ -39,24 +40,36 @@ FFmpeg's `ffprobe` reads audio and video properties; without it they're left bla
 backlog-kit app
 ```
 
-opens a page, running on your own computer, where you pick a batch folder and its metadata
-sheet and see whether it's ready: problems grouped by rule, files without metadata, duplicates,
+opens a page, running on your own computer, where you pick a batch folder, its metadata
+sheet and the policy profile it's held to, and see whether it's ready: problems grouped by rule, files without metadata, duplicates,
 fixes to approve, every change since the batch's baseline and whether the history accounts
 for it, and packaging for Merritt. It writes the same CSVs as the commands below, so the two can be
 used together. Nothing leaves your computer, and nothing in the batch is changed unless you
-approve a fix. See [docs/app.md](docs/app.md), [docs/fix.md](docs/fix.md) and
-[docs/baseline.md](docs/baseline.md).
+approve a fix. See [docs/app.md](docs/app.md), [docs/fix.md](docs/fix.md),
+[docs/baseline.md](docs/baseline.md) and [docs/profiles.md](docs/profiles.md).
 
 ![The app after checking a sample batch: a verdict saying 13 errors and 17 metadata problems to fix, and problems grouped by rule, with one file opened to show what was read from it](docs/images/app.png)
+
+## Policy profiles
+
+The rules a batch is checked against are a **profile**: a folder with the spec (what the files
+should be), the column map (which column of the sheet says what) and a note of what the
+policy is and its version. backlog-kit comes with one, written from the Modern Endangered
+Archives Program's guides; duplicate it to make your own, or write one for your own policy.
+
+The first check pins the profile to the batch: a copy goes beside the results, and every
+later step uses it. Edit the profile and the batch keeps the rules it started with, until
+you move it to the new version, with a reason that goes into the history and into each
+package's METS. See [docs/profiles.md](docs/profiles.md).
 
 ## A first pass over a folder
 
 ```sh
 backlog-kit inventory "/Volumes/Projects/Batch 07" -o batch07/inventory.csv --md5
-backlog-kit check batch07/inventory.csv --spec specs/meap-example.yaml -o batch07/issues.csv
+backlog-kit check batch07/inventory.csv --spec profiles/meap/spec.yaml -o batch07/issues.csv
 backlog-kit dupes batch07/inventory.csv -o batch07/duplicates.csv
 backlog-kit match batch07/inventory.csv --metadata "Batch 07 metadata.xlsx" \
-    --map maps/meap-example.yaml -o batch07/orphans.csv
+    --map profiles/meap/map.yaml -o batch07/orphans.csv
 ```
 
 Then open the CSVs. `check` prints a summary by rule, which is usually where the story is:
@@ -83,7 +96,7 @@ file whose size and date haven't changed.
 
 ```sh
 backlog-kit package "/Volumes/Projects/Batch 07" --metadata "Batch 07 metadata.xlsx" \
-    --map maps/meap-example.yaml --inventory batch07/inventory.csv \
+    --map profiles/meap/map.yaml --inventory batch07/inventory.csv \
     --base-url https://files.example.org/batch07/ -o batch07/packages
 ```
 
@@ -104,7 +117,7 @@ Merritt's 5 MB limit. `packages.csv` reports every row, including the ones that 
 packaged and why: no identifier, a file that isn't there, fewer files than the sheet's file
 count says, or an identifier used twice. See [docs/package.md](docs/package.md).
 
-Which column goes where is set in a map ([maps/meap-example.yaml](maps/meap-example.yaml)),
+Which column goes where is set in a map ([profiles/meap/map.yaml](profiles/meap/map.yaml)),
 so a different metadata template needs a different map, not different code. Column names are
 found whatever their case or spacing, and the header row is found even under a row of
 section labels, as in MEAP's template.
@@ -144,12 +157,11 @@ and as Excel) with a row whose file was never scanned. Each step is run against 
 
 ## Status
 
-Version 0.6, a working sample. `specs/meap-example.yaml` and `maps/meap-example.yaml` are
-examples written from the Modern Endangered Archives Program's guides for grantees (the
+Version 0.7, a working sample. The built-in profile, `profiles/meap/`, is an example written from the Modern Endangered Archives Program's guides for grantees (the
 Digital Projects Guide, the print/image, audio and video digitization guides, the Metadata
 Handbook and the Metadata Template) and the Merritt repository's guidelines for digital
-objects. They are not official files of either, and both programs update their guidance:
-check them against the current versions before relying on them. Each file says which
+objects. It is not an official file of either, and both programs update their guidance:
+check it against the current versions before relying on it. Each file says which
 documents it follows, and notes what it can't check.
 
 MIT licensed.

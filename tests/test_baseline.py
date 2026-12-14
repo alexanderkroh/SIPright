@@ -13,8 +13,8 @@ from backlog_kit import baseline, csvio, fixes, inventory
 from backlog_kit.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = ROOT / "specs/meap-example.yaml"
-MAP = ROOT / "maps/meap-example.yaml"
+SPEC = ROOT / "profiles/meap/spec.yaml"
+MAP = ROOT / "profiles/meap/map.yaml"
 quiet = {"log": lambda *_: None}
 
 

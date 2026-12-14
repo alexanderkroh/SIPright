@@ -5,7 +5,7 @@ from a folder of files and a metadata spreadsheet with one row per object. It fo
 Merritt's documentation and, where that's silent, what Merritt's ingest code does.
 
 ```sh
-backlog-kit package FOLDER --metadata sheet.xlsx --map maps/meap-example.yaml \
+backlog-kit package FOLDER --metadata sheet.xlsx --map profiles/meap/map.yaml \
     [--as zips|manifests] [--inventory inventory.csv] [--base-url https://...] -o packages/
 ```
 
@@ -76,7 +76,7 @@ right kind.
 
 ## The map
 
-The map ([example](../maps/meap-example.yaml)) says which columns hold the identifier, the
+The map ([example](../profiles/meap/map.yaml)) says which columns hold the identifier, the
 local identifier, the file names, the number of files, the companion extensions, the
 page-number rules, the MODS elements and the manifest's who/what/when. A MODS rule gives a
 column (or `columns: "Name.*"` for every matching column, with `role_from_header` taking the
