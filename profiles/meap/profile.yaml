@@ -1,0 +1,17 @@
+# A policy profile: one folder holding everything a batch is checked and packaged against.
+#
+#   profile.yaml  what this profile is (this file)
+#   spec.yaml     what the files should be: names, folders, formats, technical limits
+#   map.yaml      which column of the metadata sheet says what, and how packages are made
+#
+# When a batch is first checked, the profile chosen is copied beside the batch's results and
+# pinned there with its checksum: later checks use that copy, so a batch is always held to
+# the rules it started with. Raise `version` whenever you change a rule, so the app can say
+# which version a batch was checked against; it notices a change even if you forget.
+name: MEAP digitization (example)
+version: 1
+description: >-
+  Written from the Modern Endangered Archives Program's guides for grantees (Digital Projects
+  Guide 2025, the image, audio and video digitization guides with the 2026 FFV1 update, the
+  Metadata Handbook and Template 2024) and Merritt's guidelines for digital objects. Not an
+  official MEAP file; check it against the current guides before relying on it.

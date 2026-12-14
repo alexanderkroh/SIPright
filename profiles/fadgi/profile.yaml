@@ -1,0 +1,11 @@
+# A policy profile: see docs/profiles.md.
+name: "FADGI 3-star"
+version: 1
+description: >-
+  FADGI's three-star requirements for every material: books, documents, manuscripts, maps,
+  newspapers, prints, negatives and transparencies, each image checked against its own
+  material's rules, with one set of rules for sound and video. Written from FADGI's Technical
+  Guidelines for Digitizing Cultural Heritage Materials (3rd edition, 2023), with the
+  National Archives' audio preservation master and the Library of Congress's preferred video
+  formats. Checks what can be read from the files, not measured image quality. Not an
+  official FADGI file.

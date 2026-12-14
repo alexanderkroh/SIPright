@@ -24,7 +24,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from backlog_kit import csvio, inventory
+from backlog_kit import csvio, inventory, profiles
 from backlog_kit.dupes import _rank
 from backlog_kit.fixes import _append, _event, sha256
 
@@ -106,13 +106,18 @@ def establish(
         "bytes": sum(int(r.get("size") or 0) for r in rows),
         "sha256": sha256(out_dir / BASELINE),
         "verified_at": "",
+        "profile": None,
     }
     meta["verified_at"] = meta["set_at"]
+    _, pin = profiles.pinned(out_dir)
+    if pin:  # the rules the batch is held to, as they were when it was frozen
+        meta["profile"] = {k: pin[k] for k in ("name", "version", "checksum")}
     (out_dir / META).write_text(json.dumps(meta, indent=2), encoding="utf-8")
     detail = (
         f"Baseline set: {meta['files']:,} files, {meta['bytes'] / 1e9:.2f} GB"
         f"{'; ' + meta['note'] if meta['note'] else ''}"
         f"{'; new baseline because ' + meta['reason'] if meta['reason'] else ''}"
+        f"{'; profile ' + pin['name'] + ' v' + str(pin['version']) if pin else ''}"
     )
     _append(
         Path(history or out_dir / "history.csv"),

@@ -158,6 +158,14 @@
   .lost-note { color: var(--err); font-size: 0.84rem; }
   .rebase { display: grid; gap: 0.5rem; max-width: 34rem; }
   .rebase[hidden] { display: none; }
+  .profile-pick { width: 100%; padding: 0.45rem 0.55rem; border: 1px solid var(--line);
+                  border-radius: 4px; background: #fafbfb; }
+  .profile-about:empty { display: none; }
+  .rules { margin-top: 1rem; }
+  .rules .warn-text, .material.warn-text { color: var(--warn); }
+  .material { margin: 0 0 0.5rem; }
+  .materials ul { margin: 0.25rem 0 0.5rem; padding-left: 1.2rem; }
+  .materials .mat { font-weight: 600; }
   dialog .dlg-body { padding: 0.9rem 1.1rem; display: grid; gap: 0.2rem; }
   dialog textarea { min-height: 4.5rem; resize: vertical; }
   .pkg { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
@@ -212,16 +220,29 @@
         <button class="btn" type="button" data-pick="sheet">Choose</button></div>
     </div>
     <div class="field">
-      <label for="spec">Specifications</label>
-      <p class="hint">What the files should be. The MEAP example is chosen to begin with.</p>
-      <div class="pick"><input id="spec" required>
-        <button class="btn" type="button" data-pick="spec">Choose</button></div>
+      <label for="profile">Policy profile</label>
+      <p class="hint">The rules the batch is held to: what the files should be, and which
+        column of the sheet says what. The first check pins it to the batch.</p>
+      <select id="profile" class="profile-pick"></select>
+      <p class="hint profile-about" id="profile-about"></p>
+      <div id="profile-problems"></div>
+      <p class="hint">Your own profiles are kept apart from the built-in ones, in
+        <span class="path" id="profiles-dir"></span>.
+        <button class="btn quiet" type="button" id="profiles-show">Show my profiles folder</button></p>
     </div>
-    <div class="field">
-      <label for="map">Column map</label>
-      <p class="hint">Which column of the sheet says what.</p>
-      <div class="pick"><input id="map">
-        <button class="btn" type="button" data-pick="map">Choose</button></div>
+    <div id="files" hidden>
+      <div class="field">
+        <label for="spec">Specifications</label>
+        <p class="hint">What the files should be.</p>
+        <div class="pick"><input id="spec">
+          <button class="btn" type="button" data-pick="spec">Choose</button></div>
+      </div>
+      <div class="field">
+        <label for="map">Column map</label>
+        <p class="hint">Which column of the sheet says what.</p>
+        <div class="pick"><input id="map">
+          <button class="btn" type="button" data-pick="map">Choose</button></div>
+      </div>
     </div>
     <div class="field">
       <label for="out">Save results in</label>
@@ -432,16 +453,55 @@ async function run(kind, body) {
     }
     if (job.status === "failed") throw new Error(job.error);
     $("status").textContent = `Finished in ${job.seconds}s`;
+    refreshProfiles();  // a profile may have been edited meanwhile: keep its version current
     return job.result;
   } catch (e) { showError(e.message); $("status").textContent = "Stopped"; return null; }
   finally { $("run").disabled = false; actions.forEach((b) => { b.disabled = false; }); }
 }
 
+// ---- policy profiles ----
+const FILES = "__files__";  // the choice of separate spec and map files instead
+const usingFiles = () => $("profile").value === FILES;
+function showProfiles(list, chosen) {
+  const sel = $("profile"); sel.replaceChildren();
+  const groups = [["Built in", list.filter((p) => p.builtin)], ["Yours", list.filter((p) => !p.builtin)]];
+  for (const [label, items] of groups) {
+    if (!items.length) continue;
+    sel.append(h("optgroup", { label }, items.map((p) => h("option", { value: p.path }, `${p.name}, version ${p.version}`))));
+  }
+  sel.append(h("option", { value: FILES }, "Separate spec and map files instead"));
+  state.profiles = list;
+  sel.value = list.some((p) => p.path === chosen) ? chosen : (list[0] ? list[0].path : FILES);
+  profileChosen();
+}
+function profileChosen() {
+  const files = usingFiles(); $("files").hidden = !files; $("spec").required = files;
+  const p = (state.profiles || []).find((x) => x.path === $("profile").value);
+  $("profile-about").textContent = files ? "Nothing is pinned: the files are read as they are at each check."
+    : p ? [p.based_on && `Based on ${p.based_on}.`, p.description].filter(Boolean).join(" ") : "";
+  if (files) requestAnimationFrame(() => { showEnd($("spec")); showEnd($("map")); });
+}
+$("profile").addEventListener("change", profileChosen);
+$("profiles-show").addEventListener("click", () =>
+  api("/api/profiles/reveal", {}).catch((e) => showError(e.message)));
+const refreshProfiles = () => api("/api/profiles").then((d) => {
+  if (Array.isArray(d)) d = { profiles: d };  // a server from before problems were reported
+  showProfiles(d.profiles, $("profile").value); showProblems(d.problems);
+}).catch(() => {});
+// A profile that can't be read is named, so a typo doesn't make it vanish without a word
+function showProblems(problems) {
+  $("profile-problems").replaceChildren(...(problems || []).map((p) =>
+    h("p", { class: "hint err-text" }, `Can't use ${p.folder}: ${p.why}`)));
+}
+// What a step is told to check against; a batch with a pinned profile uses that whatever is sent
+const rules = () => usingFiles()
+  ? { spec: $("spec").value.trim(), map_path: $("map").value.trim() }
+  : { spec: "", map_path: "", profile: $("profile").value };
+
 $("slip").addEventListener("submit", async (e) => {
   e.preventDefault();
   const result = await run("check", { folder: $("folder").value.trim(), out: $("out").value.trim(),
-    spec: $("spec").value.trim(), sheet: $("sheet").value.trim(), map_path: $("map").value.trim(),
-    full: $("full").checked });
+    ...rules(), sheet: $("sheet").value.trim(), full: $("full").checked });
   $("full").checked = false;
   if (result) { state.result = result; state.pkg = null; state.fixes = null; state.fresh = true; render(); }
 });
@@ -491,6 +551,7 @@ function render() {
       h("button", { class: "btn quiet", type: "button",
         onclick: () => api("/api/reveal", { path: r.out }).catch((e) => showError(e.message)) },
         "Show folder"))));
+  rep.append(rulesSection(r));
 
   const tabs = [
     ["problems", "Problems", r.issues_total],
@@ -513,13 +574,81 @@ function render() {
      history: historyPanel, package: packagePanel })[state.tab](panel, r);
 }
 
+// How many image files were judged as each material, and how: the sheet, their names, assumed
+function materialsLine(list) {
+  const how = { sheet: "from the sheet", name: "from names or folders", assumed: "assumed" };
+  const byLabel = new Map();
+  for (const m of list) {
+    if (!byLabel.has(m.label)) byLabel.set(m.label, []);
+    byLabel.get(m.label).push(m);
+  }
+  const items = [...byLabel].map(([label, ms]) => h("li", {}, h("span", { class: "mat" }, label), ": ",
+    ...ms.flatMap((m, i) => [i ? ", " : "", h("span", { class: m.source === "assumed" ? "warn-text" : "" },
+      `${fmt(m.files)} ${how[m.source]}`)])));
+  const assumed = list.some((m) => m.source === "assumed");
+  return h("div", { class: "materials" }, h("p", {}, h("b", {}, "Images checked as:")),
+    h("ul", {}, items),
+    assumed ? h("p", { class: "muted" }, "Assumed means nothing in the sheet or the file's name said what it is. Say so in the object's row of the sheet (the column map names the column), or put the files in a folder named for the material.") : "");
+}
+
+function rulesSection(r) {
+  const pr = r.profile, box = h("section", { class: "base rules" });
+  if (!pr) {
+    box.append(h("p", {}, h("b", {}, "Rules: "), "the spec and map files chosen, read as they are at each check. Nothing is pinned to this batch."));
+    return box;
+  }
+  box.append(h("p", {}, h("b", {}, "Held to: "), `${pr.name}, version ${pr.version}`,
+    h("span", { class: "muted" }, `, pinned ${when(pr.pinned_at)} by ${pr.pinned_by}`,
+      pr.replaces ? `, replacing ${pr.replaces}: ${pr.reason}` : "", ".")));
+  if ((r.materials || []).length) box.append(materialsLine(r.materials));
+  const latest = pr.latest, chosen = r.chosen;
+  let offer = null;  // the profile to offer switching to, and why
+  if (pr.state === "changed" && latest) {
+    box.append(h("p", { class: "warn-text" }, `${pr.name} has changed since it was pinned`,
+      latest.version !== pr.version ? ` (it's now version ${latest.version})` : ", though its version number hasn't",
+      ". This batch is still checked against the pinned copy."));
+    offer = { path: latest.path, label: `Use ${latest.name}, version ${latest.version}` };
+  } else if (pr.state === "missing") {
+    box.append(h("p", { class: "muted" }, "The profile it was copied from is no longer there; the pinned copy is used."));
+  } else if (pr.state === "altered") {
+    box.append(h("p", { class: "err-text" }, "The pinned copy has been edited by hand since it was pinned, so these results aren't against the rules recorded. Pin a profile again, with a reason, to put that right."));
+    if (latest) offer = { path: latest.path, label: `Pin ${latest.name} again` };
+  }
+  if (chosen && chosen.path !== pr.source) {
+    box.append(h("p", { class: "warn-text" }, `You chose ${chosen.name}, but this batch is pinned to ${pr.name}, so ${pr.name} was used.`));
+    offer = { path: chosen.path, label: `Switch to ${chosen.name}, version ${chosen.version}` };
+  } else if (!chosen && usingFiles()) {
+    box.append(h("p", { class: "muted" }, `This batch is pinned to ${pr.name}, so the spec and map files chosen weren't used.`));
+  }
+  if (!offer) return box;
+  const form = h("form", { class: "rebase", hidden: true, onsubmit: async (e) => {
+    e.preventDefault();
+    const res = await run("profile", { folder: r.folder, out: r.out, profile: offer.path,
+      reason: form.querySelector("#pf-reason").value.trim(), sheet: $("sheet").value.trim() });
+    if (res) { state.result = res; state.fixes = null; state.fresh = true; render(); }
+  } },
+    h("div", { class: "field" }, h("label", { for: "pf-reason" }, "Why change the rules for this batch?"),
+      h("p", { class: "hint" }, "The batch is checked again against the new rules. The old pinned copy is kept, and this is recorded in the history."),
+      h("div", { class: "pick" }, h("input", { id: "pf-reason", required: true, placeholder: "The program updated its resolution requirement" }))),
+    h("div", {}, h("button", { class: "btn primary act", type: "submit" }, offer.label)));
+  box.append(h("div", { class: "row" }, h("button", { class: "btn quiet", type: "button",
+    onclick: () => { form.hidden = !form.hidden; } }, `${offer.label}...`)), form);
+  return box;
+}
+
 function fileDetail(path, r) {
   const d = r.details[path] || {};
   const show = ["kind", "format_name", "extension", "size", "dpi", "bit_depth", "color_mode",
     "icc_profile", "compression", "images_in_file", "duration", "video_codec", "pixel_format",
     "audio_codec", "sample_rate", "bit_rate", "bwf", "sha256"];
-  return h("dl", { class: "props" }, show.filter((k) => d[k]).map((k) =>
+  const props = h("dl", { class: "props" }, show.filter((k) => d[k]).map((k) =>
     h("div", {}, h("dt", {}, k.replace(/_/g, " ")), h("dd", {}, d[k]))));
+  if (!d.material) return props;
+  // Which rules the file was held to, and why: the sheet said, its name said, or assumed
+  const why = { sheet: `the metadata sheet says so (${d.detail})`,
+    name: `${d.detail}`, assumed: "nothing says otherwise; the profile's default" }[d.source];
+  return h("div", {}, h("p", { class: d.source === "assumed" ? "material warn-text" : "material" },
+    h("b", {}, "Checked as "), `${d.label}: ${why}.`), props);
 }
 
 function problems(panel, r) {
@@ -616,7 +745,7 @@ function duplicates(panel, r) {
 const FIX_NAMES = { quarantine: "Set aside", rename: "Rename", move: "Move", rewrap: "Rewrap" };
 
 function fixesPanel(panel, r) {
-  const sheet = $("sheet").value.trim(), map = $("map").value.trim(), spec = $("spec").value.trim();
+  const sheet = $("sheet").value.trim(), { spec, map_path: map } = rules();
   panel.append(h("p", { class: "note" }, "Fixes the app can make safely, and what to do about the rest. Nothing changes until you apply. A file that's replaced or set aside goes to the _removed folder in the batch, never deleted, and every change is recorded in History."));
   const find = h("button", { class: "btn act", type: "button", onclick: async () => {
     const res = await run("fixes", { folder: r.folder, out: r.out, spec, sheet, map_path: map });
@@ -703,8 +832,8 @@ $("rp-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const r = replacing.r;
   $("replace").close();
-  const res = await run("replace", { folder: r.folder, out: r.out, spec: $("spec").value.trim(),
-    sheet: $("sheet").value.trim(), map_path: $("map").value.trim(), path: replacing.path,
+  const res = await run("replace", { folder: r.folder, out: r.out, ...rules(),
+    sheet: $("sheet").value.trim(), path: replacing.path,
     new_file: $("rp-file").value.trim(), target: $("rp-target").value.trim(),
     type: $("rp-type").value, description: $("rp-desc").value.trim(), program: $("rp-prog").value.trim() });
   if (!res) return;
@@ -725,7 +854,7 @@ const when = (t) => (t || "").replace("T", " ").replace("+00:00", " UTC");
 
 function changesPanel(panel, r) {
   const b = r.baseline;
-  const spec = $("spec").value.trim(), sheet = $("sheet").value.trim(), map = $("map").value.trim();
+  const { spec, map_path: map } = rules(), sheet = $("sheet").value.trim();
   const base = { folder: r.folder, out: r.out, spec, sheet, map_path: map };
   if (!b) { panel.append(h("p", { class: "note" }, "There's no baseline yet. Check the batch to set one.")); return; }
   const m = b.meta;
@@ -808,7 +937,7 @@ function changesPanel(panel, r) {
 
 const EVENT_NAMES = { "filename change": "Renamed or moved", migration: "Converted or rewrapped",
   quarantine: "Set aside", unquarantine: "Put back", "metadata modification": "Sheet corrected",
-  "message digest calculation": "Baseline set", "fixity check": "Every file read again",
+  "message digest calculation": "Baseline set", "policy assignment": "Profile pinned", "fixity check": "Every file read again",
   capture: "Scanned or transferred again", modification: "Edited", normalization: "Normalized",
   creation: "Made new", deletion: "Deleted" };
 
@@ -836,9 +965,10 @@ function historyPanel(panel, r) {
 }
 
 function packagePanel(panel, r) {
-  const sheet = $("sheet").value.trim(), map = $("map").value.trim();
+  const sheet = $("sheet").value.trim(), map = r.rules.map;
   if (!sheet || !map) {
-    panel.append(h("p", { class: "note" }, "Packaging needs the metadata sheet and a column map: choose them, check the batch again, then package it."));
+    panel.append(h("p", { class: "note" }, !map ? "Packaging needs a column map, and the rules this batch is checked against have none."
+      : "Packaging needs the metadata sheet: choose it, check the batch again, then package it."));
     return;
   }
   const unrec = r.baseline ? r.baseline.counts.unrecorded : 0;
@@ -886,7 +1016,9 @@ api("/api/defaults").then((d) => {
   state.defaults = d;
   $("version").textContent = `version ${d.version}, running on this computer`;
   $("spec").value = d.spec; $("map").value = d.map;
-  requestAnimationFrame(() => { showEnd($("spec")); showEnd($("map")); });
+  showProfiles(d.profiles, d.profile);
+  $("profiles-dir").textContent = d.profiles_dir;
+  showProblems(d.profile_problems);
 }).catch((e) => showError(e.message));
 </script>
 </body>

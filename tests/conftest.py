@@ -67,6 +67,14 @@ def _video(path: Path, args: list[str], sound: list[str] | None = None) -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+def own_profiles(tmp_path, monkeypatch):
+    """Profiles made in a test go in its own folder, never the real ~/backlog-kit."""
+    where = tmp_path / "my-profiles"
+    monkeypatch.setenv("BACKLOG_KIT_PROFILES", str(where))
+    return where
+
+
 @pytest.fixture
 def delivery(tmp_path) -> Path:
     return make_delivery(tmp_path / "delivery")

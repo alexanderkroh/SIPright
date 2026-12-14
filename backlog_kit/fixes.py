@@ -583,6 +583,10 @@ def premis_event(e: dict):
     sums = f"SHA-256 before {e['sha256']}" if e.get("sha256") else ""
     if e.get("new_sha256") and e.get("new_sha256") != e.get("sha256"):
         sums += f", after {e['new_sha256']}"
+    if e["type"] == "policy assignment":  # the batch's rules, not a file: say which and what
+        detail = (f"Policy profile pinned to the batch ({e.get('new_path') or e['path']}); "
+                  f"SHA-256 over its files {e.get('new_sha256')}")  # fmt: skip
+        sums = ""
     sub(sub(ev, "eventDetailInformation"), "eventDetail",
         f"{detail}{'; ' + sums if sums else ''}")  # fmt: skip
     outcome = sub(ev, "eventOutcomeInformation")
@@ -598,7 +602,7 @@ def premis_event(e: dict):
             sub(agent, "linkingAgentIdentifierValue", value)
             sub(agent, "linkingAgentRole", role)
     for value, role in ((e.get("path"), "source"), (e.get("new_path"), "outcome")):
-        if value:
+        if value and e["type"] != "policy assignment":
             obj = sub(ev, "linkingObjectIdentifier")
             sub(obj, "linkingObjectIdentifierType", "local")
             sub(obj, "linkingObjectIdentifierValue", value)

@@ -1,6 +1,6 @@
 """check: an inventory against a spec, every problem on its own row.
 
-Reads inventory.csv and a spec (YAML; see specs/meap-example.yaml) and writes issues.csv:
+Reads inventory.csv and a spec (YAML; see profiles/meap/spec.yaml) and writes issues.csv:
 which file, which rule, what was expected, what was found, and how serious. Nothing is
 changed. Open issues.csv in a spreadsheet, sort by rule, and the patterns show: one camera
 set to 300 dpi, one batch saved as JPEG.
@@ -13,9 +13,9 @@ from pathlib import PurePosixPath
 
 import yaml
 
-from backlog_kit import csvio
+from backlog_kit import csvio, materials
 
-FIELDS = ["path", "kind", "rule", "expected", "found", "severity", "why"]
+FIELDS = ["path", "kind", "material", "rule", "expected", "found", "severity", "why"]
 
 
 def load(spec_path) -> dict:
@@ -61,8 +61,10 @@ def _broken(rule: dict, row: dict) -> tuple[str, str] | None:
         allowed = [str(x).lower() for x in rule["in"]]
         if text.lower() not in allowed:
             return " or ".join(str(x) for x in rule["in"]), text or "(none)"
-    if "contains" in rule and rule["contains"].lower() not in text.lower():
-        return f"contains {rule['contains']}", text or "(none)"
+    if "contains" in rule:  # one piece of text, or a list: any of them will do
+        want = rule["contains"] if isinstance(rule["contains"], list) else [rule["contains"]]
+        if not any(str(w).lower() in text.lower() for w in want):
+            return f"contains {' or '.join(str(w) for w in want)}", text or "(none)"
     if "min" in rule or "max" in rule:
         n = _number(found)
         lo, hi = rule.get("min"), rule.get("max")
@@ -93,6 +95,7 @@ def _issue(row, rule, expected, found, severity, why, kind=None):
     return {
         "path": row["path"],
         "kind": kind or row.get("kind"),
+        "material": row.get("material", ""),
         "rule": rule,
         "expected": expected,
         "found": found,
@@ -160,12 +163,17 @@ def issues(rows: list[dict], spec: dict):
                 continue
             if "extensions" in match and _value(row, "extension") not in match["extensions"]:
                 continue
+            if "material" in match and row.get("material") not in materials._names(
+                match["material"]
+            ):  # rules for one kind of original: a photograph, a map
+                continue
             for rule in kind.get("require", []):
                 broken = _check(rule, row)
                 if broken:
                     yield {
                         "path": path,
                         "kind": kind_name,
+                        "material": row.get("material", ""),
                         "rule": rule["field"],
                         "expected": broken[0],
                         "found": broken[1],
@@ -239,10 +247,28 @@ def _pairs(rows: list[dict], spec: dict):
                         }
 
 
-def run(inventory, spec_path, out, log=print) -> Counter:
+def run(inventory, spec_path, out, log=print, metadata=None, map_path=None) -> Counter:
+    """Write issues.csv. When the spec's rules depend on the material (a photograph, a map),
+    each file's is worked out first, from the metadata sheet and column map if given, and
+    written to materials.csv beside it."""
     rows = csvio.read(inventory)
     spec = load(spec_path)
-    found = list(issues(rows, spec))
+    found = []
+    if spec.get("materials"):
+        cfg = {}
+        if map_path:
+            with open(map_path, encoding="utf-8") as fh:
+                cfg = yaml.safe_load(fh) or {}
+        assigned, found = materials.assign(rows, spec, metadata if cfg.get("files") else None, cfg)
+        for r in rows:
+            if r["path"] in assigned:
+                r["material"] = assigned[r["path"]]["material"]
+        materials.write(PurePosixPath(str(out)).parent / "materials.csv", assigned)
+        for s in materials.summary(assigned):
+            how = {"sheet": "from the metadata sheet", "name": "from their names or folders",
+                   "assumed": "assumed: nothing said"}[s["source"]]  # fmt: skip
+            log(f"  {s['files']:>6,}  {s['label']}, {how}")
+    found += list(issues(rows, spec))
     csvio.write(out, found, FIELDS)
     counts = Counter((i["severity"], i["rule"]) for i in found)
     bad = len({i["path"] for i in found if i["severity"] == "error"})

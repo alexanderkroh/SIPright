@@ -1,0 +1,39 @@
+# Which column of a metadata sheet goes where, for `match` and `package`. FADGI doesn't set a
+# metadata template, so this reads a plain one: a row for each object, with these headers
+# (any case or spacing). Rename the right-hand names to match your own sheet, or add rows to
+# `mods` for more columns. See docs/match.md and docs/package.md.
+
+# The files of each object: a file name with its extension for a single image, or the
+# object's name for a multi-page one, standing for every file named after it with a page
+# number (coll042_0001 -> coll042_0001_001.tif, coll042_0001_002.tif ...).
+files: File Name
+count: Number of files
+# Page numbers after the last underscore, with leading zeros so they sort (FADGI, 9.3).
+sequence:
+  pattern: '_(\d+)$'
+  leading_zero: true
+  strict: false
+
+# What each object is a picture of, for the profile's material rules: the first of these
+# columns with a value the profile knows. Genre says more than Type, so it's read first.
+material: [Genre, Type]
+
+object_id: File Name
+local_id: Identifier
+
+mods:
+  - {column: Title, element: titleInfo/title}
+  - {column: Creator, element: name/namePart, split: "|"}
+  - {column: Date, element: originInfo/dateCreated, merge: true}
+  - {column: Description, element: abstract}
+  - {column: Subject, element: subject/topic, split: "|"}
+  - {column: Type, element: typeOfResource, lower: true}
+  - {column: Genre, element: genre, split: "|"}
+  - {column: Extent, element: physicalDescription/extent}
+  - {column: Identifier, element: identifier, attributes: {type: local}}
+  - {column: Rights, element: accessCondition, attributes: {type: use and reproduction}}
+
+manifest:
+  creator: Creator
+  title: Title
+  date: Date

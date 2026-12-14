@@ -12,8 +12,8 @@ from backlog_kit import csvio, fixes, inventory, package
 from backlog_kit.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = ROOT / "specs/meap-example.yaml"
-MAP = ROOT / "maps/meap-example.yaml"
+SPEC = ROOT / "profiles/meap/spec.yaml"
+MAP = ROOT / "profiles/meap/map.yaml"
 quiet = {"log": lambda *_: None}
 BOOK = "meap1234_bk_002/meap1234_bk_002"
 

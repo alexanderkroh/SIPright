@@ -4,7 +4,7 @@
 writes `orphans.csv`. Nothing is changed.
 
 ```sh
-backlog-kit match inventory.csv --metadata sheet.xlsx --map maps/meap-example.yaml -o orphans.csv
+backlog-kit match inventory.csv --metadata sheet.xlsx --map profiles/meap/map.yaml -o orphans.csv
 backlog-kit match inventory.csv --metadata sheet.csv --column "File Name" -o orphans.csv \
     [--ignore-extension] [--kind image --kind audio]
 ```
@@ -28,7 +28,7 @@ backlog-kit match inventory.csv --metadata sheet.csv --column "File Name" -o orp
 Files are matched by name, ignoring folders and case. A lone `-` (a template's placeholder)
 counts as empty.
 
-**`--map` or `--column`.** A column map ([example](../maps/meap-example.yaml)) gives the file
+**`--map` or `--column`.** A column map ([example](../profiles/meap/map.yaml)) gives the file
 column, the file-count column (`count`), companion extensions (`companions`: a row naming
 `reel.mp4` also accounts for `reel.avi`), and the page-number rules (`sequence`). With just
 `--column`, objects still resolve, but there's no count to compare.

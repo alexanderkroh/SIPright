@@ -1,0 +1,258 @@
+# FADGI, three stars: every material in one profile.
+#
+# Written from the Federal Agencies Digital Guidelines Initiative's Technical Guidelines for
+# Digitizing Cultural Heritage Materials, 3rd edition (May 2023): the file naming chapter (9)
+# and the three-star column of each material's table in chapter 3. FADGI sets image rules by
+# what was scanned (a book page, a print, a negative), so each image file is first given a
+# material (see `materials:` below), and the rules for that material apply to it. Sound and
+# video rules are the same whatever the material.
+#
+# Most of a FADGI star rating is measured image quality: colour accuracy, sharpness, noise,
+# tone, from a target imaged with the work. That needs imaging software (OpenDICE, Golden
+# Thread and the like) and isn't checked here. What is checked is what can be read from the
+# files: format, resolution, bit depth, colour mode and profile, and the names.
+#
+# It is not an official FADGI file. Check it against the current guidelines before relying
+# on it. Where the guidelines set a requirement, the rule is an error; where they recommend,
+# a warning. For another star level, duplicate the profile and change the numbers.
+name: "FADGI 3-star"
+source: https://www.digitizationguidelines.gov/guidelines/digitize-technical.html
+
+system_files: [".DS_Store", "Thumbs.db", "desktop.ini", "._*", "~$*", "*.tmp"]
+
+# What each image file is a picture of, worked out in this order (docs/profiles.md):
+materials:
+  # 1. The metadata sheet: the columns the column map names (`material:`), their values
+  #    looked up here, case aside. MODS's types of resource come first, then common genre
+  #    terms, which say more. "text" is taken as unbound documents, the stricter rules (colour
+  #    only); say "books" in the Genre column to have bound volumes checked as books.
+  sheet:
+    text: documents
+    still image: photographs
+    cartographic: maps
+    books: books
+    book: books
+    rare books: rare-books
+    documents: documents
+    manuscripts: manuscripts
+    letters: manuscripts
+    maps: maps
+    posters: maps
+    newspapers: newspapers
+    photographs: photographs
+    photographic prints: photographs
+    negatives: negatives
+    photographic negatives: negatives
+    transparencies: negatives
+    slides: negatives
+  # 2. The file's path, case aside: the first pattern that fits. Folders named for the
+  #    material, and MEAP-style names with _ph_ for photographs.
+  names:
+    - {path: "*_ph_*", material: photographs}
+    - {path: "photographs/*", material: photographs}
+    - {path: "*/photographs/*", material: photographs}
+    - {path: "negatives/*", material: negatives}
+    - {path: "*/negatives/*", material: negatives}
+    - {path: "maps/*", material: maps}
+    - {path: "*/maps/*", material: maps}
+    - {path: "newspapers/*", material: newspapers}
+    - {path: "*/newspapers/*", material: newspapers}
+  # 3. Otherwise, documents, and the app says it assumed so.
+  default: documents
+  labels:
+    books: "books (bound volumes, general collections)"
+    rare-books: "rare and special books"
+    documents: "documents (unbound, general collections)"
+    manuscripts: "manuscripts and rare documents"
+    maps: "maps, posters and other oversize items"
+    newspapers: "newspapers"
+    photographs: "prints and photographs"
+    negatives: "negatives and transparencies"
+
+filenames:
+  # Chapter 9: lowercase, no spaces or special characters, a period only before a
+  # three-character extension, which must always be there, and best kept to 32 characters.
+  # Underscores and hyphens are allowed between parts.
+  files:
+    pattern: '^(?=.{1,32}$)[a-z0-9]+([_-][a-z0-9]+)*\.[a-z0-9]{3}$'
+    expected: "lowercase letters, numbers, _ and -, a 3-letter extension, 32 characters at most, like coll042_0001.tif"
+    severity: error
+    why: "Lowercase, no spaces or symbols, a three-letter extension, 32 characters at most"
+  # Folders may organize the files (names then need only be unique within a folder); no
+  # spaces or symbols in them either.
+  folders:
+    pattern: '^[A-Za-z0-9]+([_-][A-Za-z0-9]+)*$'
+    expected: "letters, numbers, _ and -, no spaces"
+    severity: warning
+    why: "Folder names without spaces or symbols"
+
+kinds:
+  # Every image, whatever was scanned.
+  image:
+    match: {kind: image}
+    require:
+      # TIFF or JPEG 2000 masters; PDF/A is allowed for some materials too, but its pages'
+      # resolution can't be read here, so it isn't accepted in this profile.
+      - {field: extension, in: [tif, jp2], expected: "a TIFF (.tif) or JPEG 2000 (.jp2)",
+         severity: error, why: "TIFF or JPEG 2000 masters"}
+      # Lossless only: TIFFs uncompressed, or LZW or ZIP. (Whether a JPEG 2000 is lossless
+      # isn't read; make sure it is.)
+      - {field: compression, in: [none, raw, tiff_raw, tiff_lzw, tiff_adobe_deflate, tiff_deflate],
+         expected: "uncompressed, or LZW or ZIP", severity: error, when_extension: [tif],
+         why: "Lossless masters: uncompressed, LZW or ZIP"}
+
+  # Then each material's own rules. The resolution must be in the file: without it, an image
+  # isn't FADGI compliant. FADGI allows 2% under the nominal ppi.
+  books:
+    match: {kind: image, material: books}
+    # Books (bound volumes, general collections): section 3.2.
+    require:
+      - {field: dpi, min: 294, expected: "at least 300 ppi (294, with FADGI's 2% tolerance)",
+         severity: error, why: "300 ppi at three stars for books (bound volumes, general collections)"}
+      - {field: bit_depth, in: [8, 16], expected: "8 or 16 bits per channel", severity: error,
+         why: "8 or 16 bits per channel for books (bound volumes, general collections)"}
+      - {field: color_mode, in: [L, "I;16", "I;16B", RGB], expected: "greyscale or colour", severity: error,
+         why: "Greyscale or colour for books (bound volumes, general collections)"}
+      - {field: icc_profile, contains: ["Gray Gamma 2.2", sRGB, "Adobe RGB", ProPhoto, eciRGB], severity: error,
+         expected: "Gray Gamma 2.2, sRGB, Adobe RGB (1998), ProPhoto or eciRGB v2", why: "A colour space FADGI lists for books (bound volumes, general collections), embedded"}
+
+  rare-books:
+    match: {kind: image, material: rare-books}
+    # Rare and special books: section 3.1.
+    require:
+      - {field: dpi, min: 294, expected: "at least 300 ppi (294, with FADGI's 2% tolerance)",
+         severity: error, why: "300 ppi at three stars for rare and special books"}
+      - {field: bit_depth, in: [8, 16], expected: "8 or 16 bits per channel", severity: error,
+         why: "8 or 16 bits per channel for rare and special books"}
+      - {field: color_mode, in: [RGB], expected: "colour (RGB)", severity: error,
+         why: "Colour (RGB) for rare and special books"}
+      - {field: icc_profile, contains: ["Adobe RGB", ProPhoto, eciRGB], severity: error,
+         expected: "Adobe RGB (1998), ProPhoto or eciRGB v2", why: "A colour space FADGI lists for rare and special books, embedded"}
+
+  documents:
+    match: {kind: image, material: documents}
+    # Documents (unbound, general collections): section 3.4.
+    require:
+      - {field: dpi, min: 294, expected: "at least 300 ppi (294, with FADGI's 2% tolerance)",
+         severity: error, why: "300 ppi at three stars for documents (unbound, general collections)"}
+      - {field: bit_depth, in: [8, 16], expected: "8 or 16 bits per channel", severity: error,
+         why: "8 or 16 bits per channel for documents (unbound, general collections)"}
+      - {field: color_mode, in: [RGB], expected: "colour (RGB)", severity: error,
+         why: "Colour (RGB) for documents (unbound, general collections)"}
+      - {field: icc_profile, contains: ["Adobe RGB", sRGB, ProPhoto, eciRGB], severity: error,
+         expected: "Adobe RGB (1998), sRGB, ProPhoto or eciRGB v2", why: "A colour space FADGI lists for documents (unbound, general collections), embedded"}
+
+  manuscripts:
+    match: {kind: image, material: manuscripts}
+    # Manuscripts and rare documents: section 3.3.
+    require:
+      - {field: dpi, min: 294, expected: "at least 300 ppi (294, with FADGI's 2% tolerance)",
+         severity: error, why: "300 ppi at three stars for manuscripts and rare documents"}
+      - {field: bit_depth, in: [8, 16], expected: "8 or 16 bits per channel", severity: error,
+         why: "8 or 16 bits per channel for manuscripts and rare documents"}
+      - {field: color_mode, in: [RGB], expected: "colour (RGB)", severity: error,
+         why: "Colour (RGB) for manuscripts and rare documents"}
+      - {field: icc_profile, contains: ["Adobe RGB", ProPhoto, eciRGB], severity: error,
+         expected: "Adobe RGB (1998), ProPhoto or eciRGB v2", why: "A colour space FADGI lists for manuscripts and rare documents, embedded"}
+
+  maps:
+    match: {kind: image, material: maps}
+    # Maps, posters and other oversize items: section 3.6.
+    require:
+      - {field: dpi, min: 294, expected: "at least 300 ppi (294, with FADGI's 2% tolerance)",
+         severity: error, why: "300 ppi at three stars for maps, posters and other oversize items"}
+      - {field: bit_depth, in: [8, 16], expected: "8 or 16 bits per channel", severity: error,
+         why: "8 or 16 bits per channel for maps, posters and other oversize items"}
+      - {field: color_mode, in: [L, "I;16", "I;16B", RGB], expected: "greyscale or colour", severity: error,
+         why: "Greyscale or colour for maps, posters and other oversize items"}
+      - {field: icc_profile, contains: ["Gray Gamma 2.2", sRGB, "Adobe RGB", ProPhoto, eciRGB], severity: error,
+         expected: "Gray Gamma 2.2, sRGB, Adobe RGB (1998), ProPhoto or eciRGB v2", why: "A colour space FADGI lists for maps, posters and other oversize items, embedded"}
+
+  newspapers:
+    match: {kind: image, material: newspapers}
+    # Newspapers: section 3.7.
+    require:
+      - {field: dpi, min: 294, expected: "at least 300 ppi (294, with FADGI's 2% tolerance)",
+         severity: error, why: "300 ppi at three stars for newspapers"}
+      - {field: bit_depth, in: [8], expected: "8 bits per channel", severity: error,
+         why: "8 bits per channel for newspapers"}
+      - {field: color_mode, in: [L, RGB], expected: "greyscale or colour", severity: error,
+         why: "Greyscale or colour for newspapers"}
+      - {field: icc_profile, contains: ["Gray Gamma 2.2", sRGB], severity: error,
+         expected: "Gray Gamma 2.2 or sRGB", why: "A colour space FADGI lists for newspapers, embedded"}
+
+  photographs:
+    match: {kind: image, material: photographs}
+    # Prints and photographs: section 3.8.
+    require:
+      - {field: dpi, min: 392, expected: "at least 400 ppi (392, with FADGI's 2% tolerance)",
+         severity: error, why: "400 ppi at three stars for prints and photographs"}
+      - {field: bit_depth, in: [8, 16], expected: "8 or 16 bits per channel", severity: error,
+         why: "8 or 16 bits per channel for prints and photographs"}
+      - {field: color_mode, in: [RGB], expected: "colour (RGB), even for black-and-white prints", severity: error,
+         why: "Colour, even for black-and-white prints"}
+      - {field: icc_profile, contains: ["Adobe RGB", ProPhoto, eciRGB], severity: error,
+         expected: "Adobe RGB (1998), ProPhoto or eciRGB v2 (not sRGB)", why: "A colour space FADGI lists for prints and photographs, embedded"}
+      # The table allows 8 or 16 bits, but the section's text asks for 16 at three stars
+      - {field: bit_depth, in: [16], expected: "16 bits per channel", severity: warning,
+         why: "FADGI's text asks 16-bit masters for prints at three stars"}
+
+  negatives:
+    match: {kind: image, material: negatives}
+    # Negatives and transparencies: section 3.9 to 3.11.
+    require:
+      - {field: dpi, min: 1470, expected: "at least 1500 ppi (1470, with FADGI's 2% tolerance)",
+         severity: error, why: "1500 ppi at three stars for negatives and transparencies"}
+      - {field: bit_depth, in: [16], expected: "16 bits per channel", severity: error,
+         why: "16 bits per channel for negatives and transparencies"}
+      - {field: color_mode, in: ["I;16", "I;16B", RGB], expected: "greyscale or colour, as suits the original", severity: error,
+         why: "Greyscale or colour, as suits the original, for negatives and transparencies"}
+      - {field: icc_profile, contains: ["Gray Gamma 2.2", "Adobe RGB", ProPhoto, eciRGB], severity: error,
+         expected: "Gray Gamma 2.2, Adobe RGB (1998), ProPhoto or eciRGB v2", why: "A colour space FADGI lists for negatives and transparencies, embedded"}
+      # 3000 ppi for originals from 35mm up to 4x5 inches, 1500 for 4x5 and larger. Nothing
+      # in the file says how big the original was, so under 3000 is a warning to look at.
+      - {field: dpi, min: 2940, expected: "at least 3000 ppi for originals smaller than 4x5",
+         severity: warning, why: "3000 ppi for originals from 35mm up to 4x5 inches"}
+
+  audio:
+    match: {kind: audio}
+    # FADGI's audio-visual group publishes embedding and testing guidelines, not one target
+    # format. These rules follow the National Archives' preservation master for audio (AUD-P1),
+    # which embeds metadata by FADGI's Broadcast WAVE guidelines: BWF, uncompressed, 96 kHz,
+    # 24-bit, the sound field as in the original.
+    require:
+      - {field: extension, in: [wav, bwf], expected: "a Broadcast WAV (.wav)", severity: error,
+         why: "Broadcast WAV preservation masters"}
+      - {field: audio_codec, in: [pcm_s24le], expected: "uncompressed 24-bit sound",
+         severity: error, why: "Uncompressed 24-bit PCM"}
+      - {field: bwf, in: ["yes"], expected: "a Broadcast WAV, with its description (bext) chunk",
+         severity: error, why: "Metadata embedded in the bext chunk, by FADGI's guidelines"}
+      - {field: sample_rate, in: [96000], expected: "96 kHz", severity: error,
+         why: "96 kHz preservation masters"}
+      - {field: bit_depth, in: [24], expected: "24-bit", severity: error,
+         why: "24-bit preservation masters"}
+    # Not checked: what the bext Description and Originator fields say (FADGI "strongly
+    # recommends" both), the coding history, or the converter's performance (FADGI's ADCTest).
+
+  video:
+    match: {kind: video}
+    # FADGI compares video target formats rather than choosing one. These rules take the
+    # Library of Congress's preferred formats: FFV1 (version 3) in Matroska, preferred since
+    # 2023, or uncompressed video in a QuickTime .mov.
+    require:
+      - {field: extension, in: [mkv, mov], expected: ".mkv (FFV1) or .mov (uncompressed)",
+         severity: error, why: "FFV1 in Matroska, or uncompressed QuickTime"}
+      - {field: video_codec, in: [ffv1], expected: "FFV1 video", severity: error,
+         when_extension: [mkv], why: "FFV1 in Matroska"}
+      - {field: video_codec, in: [v210, rawvideo, r210, v410, uyvy422, yuv4],
+         expected: "uncompressed video", severity: error, when_extension: [mov],
+         why: "Uncompressed video in QuickTime"}
+      - {field: pixel_format, in: [yuv422p10le, yuv422p10be, yuv422p10], severity: warning,
+         expected: "10-bit 4:2:2 colour", why: "10-bit 4:2:2 YUV for videotape"}
+      - {field: audio_codec, in: [pcm_s24le, pcm_s24be], severity: warning, if_present: true,
+         expected: "24-bit uncompressed sound", why: "Uncompressed 24-bit sound"}
+      - {field: sample_rate, in: [48000], severity: warning, if_present: true,
+         expected: "48 kHz sound", why: "48 kHz sound"}
+    # Not checked: the FFV1 version, slice CRCs or the closed captions and timecode the
+    # Library notes Matroska doesn't yet carry as well as other formats. Access copies aren't
+    # required here; add a `pairs:` rule, as in the MEAP profile, if your program wants them.

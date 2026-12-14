@@ -15,7 +15,7 @@ a new version, not a second object). Then, as asked:
   with its SHA-256, so Merritt checks each file's checksum as it ingests it; and a batch
   manifest of the object manifests. The files must then be served one by one, not zipped.
 
-Columns are mapped by a small YAML file (maps/meap-example.yaml), so a different template
+Columns are mapped by a small YAML file (profiles/meap/map.yaml), so a different template
 needs a different map, not different code. A row can name its files exactly, or by object
 name for a multi-page object (see objects.py). Rows with a problem (no identifier, a file that
 isn't there, fewer files than the sheet says, an identifier used twice) are listed in
@@ -174,6 +174,18 @@ def mets(object_id: str, label: str, mods_el: ET.Element, files: list[dict],
                 w = ET.SubElement(dp, _q(METS, "mdWrap"), {"MDTYPE": "PREMIS:EVENT"})
                 ET.SubElement(w, _q(METS, "xmlData")).append(premis_event(e))
             admids.setdefault(n, []).append(ids[e["event"]])
+    # The rules the batch was held to (its policy profile, and any change of it) apply to the
+    # whole object, so they're linked from the object rather than from each file
+    policy = []
+    for e in history or []:
+        if e.get("type") == "policy assignment":
+            if amd is None:
+                amd = ET.SubElement(root, _q(METS, "amdSec"), {"ID": "AMD1"})
+            ids[e["event"]] = f"EVENT{len(ids) + 1}"
+            dp = ET.SubElement(amd, _q(METS, "digiprovMD"), {"ID": ids[e["event"]]})
+            w = ET.SubElement(dp, _q(METS, "mdWrap"), {"MDTYPE": "PREMIS:EVENT"})
+            ET.SubElement(w, _q(METS, "xmlData")).append(premis_event(e))
+            policy.append(ids[e["event"]])
     sec = ET.SubElement(root, _q(METS, "fileSec"))
     grp = ET.SubElement(sec, _q(METS, "fileGrp"), {"USE": "original"})
     for n, f in enumerate(files, 1):
@@ -193,8 +205,11 @@ def mets(object_id: str, label: str, mods_el: ET.Element, files: list[dict],
         ET.SubElement(el, _q(METS, "FLocat"), {"LOCTYPE": "URL", _q(XLINK, "href"): f["name"]})
     smap = ET.SubElement(root, _q(METS, "structMap"), {"TYPE": "physical"})
     top = ET.SubElement(
-        smap, _q(METS, "div"), {"TYPE": "Object", "LABEL": label or object_id, "DMDID": "DMD1"}
-    )
+        smap,
+        _q(METS, "div"),
+        {"TYPE": "Object", "LABEL": label or object_id, "DMDID": "DMD1",
+         **({"ADMID": " ".join(policy)} if policy else {})},
+    )  # fmt: skip
     for n, f in enumerate(files, 1):
         div = ET.SubElement(
             top, _q(METS, "div"), {"TYPE": "File", "ORDER": str(n), "LABEL": f["name"]}
