@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from backlog_kit import baseline, csvio, fixes, inventory
-from backlog_kit.cli import main
+from sipright import baseline, csvio, fixes, inventory
+from sipright.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "profiles/meap/spec.yaml"
@@ -212,7 +212,7 @@ def test_the_command_line(delivery, tmp_path, capsys):
 
 
 def test_packages_carry_the_reconciliation(delivery, tmp_path, sheet):
-    from backlog_kit import package
+    from sipright import package
 
     _start(delivery, tmp_path)
     (delivery / "photo.jpg").unlink()

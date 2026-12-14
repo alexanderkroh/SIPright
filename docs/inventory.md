@@ -4,7 +4,7 @@
 is changed.
 
 ```sh
-backlog-kit inventory FOLDER -o inventory.csv [--md5] [--previous old-inventory.csv] [--no-hash]
+sipright inventory FOLDER -o inventory.csv [--md5] [--previous old-inventory.csv] [--no-hash]
 ```
 
 **Columns.**

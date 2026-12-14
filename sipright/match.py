@@ -15,8 +15,8 @@ from pathlib import PurePosixPath
 
 import yaml
 
-from backlog_kit import csvio
-from backlog_kit.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
+from sipright import csvio
+from sipright.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
 
 FIELDS = ["status", "name", "path", "row", "detail"]
 

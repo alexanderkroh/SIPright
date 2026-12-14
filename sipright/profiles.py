@@ -2,9 +2,9 @@
 
 A profile is a folder: profile.yaml (its name, version and description), spec.yaml (what the
 files should be) and map.yaml (which column of the metadata sheet says what, and how packages
-are made; optional). The built-in profiles come with backlog-kit and are never changed in
-place: duplicate one to make your own, which lives in your profiles folder (~/backlog-kit/
-profiles, or BACKLOG_KIT_PROFILES).
+are made; optional). The built-in profiles come with SIPright and are never changed in
+place: duplicate one to make your own, which lives in your profiles folder (~/sipright/
+profiles, or SIPRIGHT_PROFILES; ~/backlog-kit/profiles from before the rename is still read).
 
 When a batch is first checked, its profile is copied beside the results (profile/) with a
 note of where it came from and a checksum of its rules, and the copy is what every later
@@ -26,7 +26,7 @@ from pathlib import Path
 
 import yaml
 
-from backlog_kit.fixes import _append, _event
+from sipright.fixes import _append, _event
 
 HERE = Path(__file__).resolve().parent
 FILES = ("profile.yaml", "spec.yaml", "map.yaml")
@@ -48,7 +48,14 @@ def builtin_dir() -> Path | None:
 
 
 def user_dir() -> Path:
-    return Path(os.environ.get("BACKLOG_KIT_PROFILES") or Path.home() / "backlog-kit" / "profiles")
+    """Your profiles: ~/sipright/profiles, or SIPRIGHT_PROFILES. Profiles made before the
+    rename, in ~/backlog-kit/profiles, are still found there until a ~/sipright one exists."""
+    env = os.environ.get("SIPRIGHT_PROFILES") or os.environ.get("BACKLOG_KIT_PROFILES")
+    if env:
+        return Path(env)
+    new, old = Path.home() / "sipright", Path.home() / "backlog-kit"
+    use_old = (old / "profiles").is_dir() and not new.exists()
+    return (old if use_old else new) / "profiles"
 
 
 def checksum(folder) -> str:
@@ -238,7 +245,7 @@ def pin(profile: Profile, out_dir, history=None, reason="", who=None, log=print)
     if old:
         detail = f"Changed from {meta['replaces']} to {profile.label()}; {meta['reason']}"
     _append(Path(history or out_dir / "history.csv"), [
-        _event("policy assignment", "", f"{PINNED}/", "", profile.checksum, "backlog-kit",
+        _event("policy assignment", "", f"{PINNED}/", "", profile.checksum, "SIPright",
                meta["pinned_by"], "success", detail),
     ])  # fmt: skip
     log(detail)

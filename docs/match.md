@@ -4,8 +4,8 @@
 writes `orphans.csv`. Nothing is changed.
 
 ```sh
-backlog-kit match inventory.csv --metadata sheet.xlsx --map profiles/meap/map.yaml -o orphans.csv
-backlog-kit match inventory.csv --metadata sheet.csv --column "File Name" -o orphans.csv \
+sipright match inventory.csv --metadata sheet.xlsx --map profiles/meap/map.yaml -o orphans.csv
+sipright match inventory.csv --metadata sheet.csv --column "File Name" -o orphans.csv \
     [--ignore-extension] [--kind image --kind audio]
 ```
 

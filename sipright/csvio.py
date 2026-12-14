@@ -72,7 +72,7 @@ def _raw_rows(path: Path, sheet_name: str | None) -> list[list[str]]:
             import openpyxl
         except ImportError:
             raise SystemExit(
-                "reading Excel needs openpyxl (pip install 'backlog-kit[excel]'), "
+                "reading Excel needs openpyxl (pip install 'sipright[excel]'), "
                 "or save the sheet as CSV"
             ) from None
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
