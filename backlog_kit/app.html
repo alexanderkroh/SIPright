@@ -485,11 +485,12 @@ $("profile").addEventListener("change", profileChosen);
 $("profiles-show").addEventListener("click", () =>
   api("/api/profiles/reveal", {}).catch((e) => showError(e.message)));
 const refreshProfiles = () => api("/api/profiles").then((d) => {
+  if (Array.isArray(d)) d = { profiles: d };  // a server from before problems were reported
   showProfiles(d.profiles, $("profile").value); showProblems(d.problems);
 }).catch(() => {});
 // A profile that can't be read is named, so a typo doesn't make it vanish without a word
 function showProblems(problems) {
-  $("profile-problems").replaceChildren(...problems.map((p) =>
+  $("profile-problems").replaceChildren(...(problems || []).map((p) =>
     h("p", { class: "hint err-text" }, `Can't use ${p.folder}: ${p.why}`)));
 }
 // What a step is told to check against; a batch with a pinned profile uses that whatever is sent
