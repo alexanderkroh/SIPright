@@ -35,10 +35,10 @@ from xml.etree import ElementTree as ET
 
 import yaml
 
-from backlog_kit import __version__, csvio
-from backlog_kit.fixes import PREMIS, events_for, premis_event, read_history
-from backlog_kit.inventory import walk
-from backlog_kit.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
+from sipright import __version__, csvio
+from sipright.fixes import PREMIS, events_for, premis_event, read_history
+from sipright.inventory import walk
+from sipright.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
 
 METS = "http://www.loc.gov/METS/"
 MODS = "http://www.loc.gov/mods/v3"
@@ -156,7 +156,7 @@ def mets(object_id: str, label: str, mods_el: ET.Element, files: list[dict],
     agent = ET.SubElement(
         hdr, _q(METS, "agent"), {"ROLE": "CREATOR", "TYPE": "OTHER", "OTHERTYPE": "SOFTWARE"}
     )
-    ET.SubElement(agent, _q(METS, "name")).text = f"backlog-kit {__version__}"
+    ET.SubElement(agent, _q(METS, "name")).text = f"SIPright {__version__}"
     dmd = ET.SubElement(root, _q(METS, "dmdSec"), {"ID": "DMD1"})
     wrap = ET.SubElement(dmd, _q(METS, "mdWrap"), {"MDTYPE": "MODS"})
     ET.SubElement(wrap, _q(METS, "xmlData")).append(mods_el)
@@ -544,7 +544,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         log(f"made  {target.name}: {len(files)} file{'s' if len(files) != 1 else ''}")
     batches = write_batches(out, BATCH_PROFILE if form == "zips" else MANIFESTS_PROFILE, manifest)
     if inventory:  # the batch against its baseline, if it has one: the evidence goes with it
-        from backlog_kit import baseline
+        from sipright import baseline
 
         state = baseline.reconcile(Path(inventory).parent, inventory, history)
         if state is not None:

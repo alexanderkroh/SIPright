@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from backlog_kit import apply, check, csvio, dupes, inventory, match, package
-from backlog_kit.cli import main
-from backlog_kit.objects import Index, sequence_problems, split_names
+from sipright import apply, check, csvio, dupes, inventory, match, package
+from sipright.cli import main
+from sipright.objects import Index, sequence_problems, split_names
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(__file__).parent / "data"
@@ -570,7 +570,7 @@ def test_the_command_line(delivery, tmp_path, sheet, capsys):
 
 def test_without_siegfried_formats_come_from_signatures(delivery, tmp_path, monkeypatch,
                                                          needs_ffmpeg):  # fmt: skip
-    from backlog_kit import probe
+    from sipright import probe
 
     monkeypatch.setattr(probe, "siegfried", lambda root: {})
     rows = _inventory(delivery, tmp_path)

@@ -9,7 +9,7 @@ recorded in the history ("message digest calculation", with baseline.csv's own c
 Comparing a later inventory with it finds every difference: files changed (same path, new
 checksum), renamed or moved (the same checksum at a new path), removed and added. Each is
 then matched to the history: a change is accounted for when an event since the baseline
-explains it, made and checked by backlog-kit ("verified"), described by a person
+explains it, made and checked by SIPright ("verified"), described by a person
 ("reported"), or seen and recorded without a description ("observed"). Changes with no
 event are unrecorded: the ones to describe before submitting.
 
@@ -24,9 +24,9 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from backlog_kit import csvio, inventory, profiles
-from backlog_kit.dupes import _rank
-from backlog_kit.fixes import _append, _event, sha256
+from sipright import csvio, inventory, profiles
+from sipright.dupes import _rank
+from sipright.fixes import _append, _event, sha256
 
 BASELINE, META, ARCHIVE = "baseline.csv", "baseline.json", "baselines"
 WATCHED = [
@@ -128,7 +128,7 @@ def establish(
                 BASELINE,
                 "",
                 meta["sha256"],
-                "backlog-kit",
+                "SIPright",
                 meta["set_by"],
                 "success",
                 detail,
@@ -224,7 +224,7 @@ def compare(base: list[dict], current: list[dict]) -> list[dict]:
 
 
 def _basis(e: dict) -> str:
-    return e.get("basis") or "verified"  # events from before the column were backlog-kit's own
+    return e.get("basis") or "verified"  # events from before the column were SIPright's own
 
 
 RANK = {"verified": 0, "reported": 1, "observed": 2}
@@ -364,7 +364,7 @@ def record(changes: list[dict], history, who=None) -> int:
                     ch.get("new_path", ""),
                     ch.get("sha256", ""),
                     ch.get("new_sha256", ""),
-                    "backlog-kit (comparison with the baseline)",
+                    "SIPright (comparison with the baseline)",
                     who,
                     "observed",
                     f"Observed, not described: {observation}.",
@@ -398,7 +398,7 @@ def verified(out_dir, result: dict, history=None, who=None) -> None:
                 "",
                 meta["sha256"],
                 "",
-                "backlog-kit",
+                "SIPright",
                 who or getpass.getuser(),
                 "success" if not unrecorded else "changes not recorded",
                 detail,

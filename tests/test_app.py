@@ -8,8 +8,8 @@ import urllib.request
 
 import pytest
 
-from backlog_kit import app as appmod
-from backlog_kit.app import App
+from sipright import app as appmod
+from sipright.app import App
 
 
 @pytest.fixture
@@ -121,7 +121,7 @@ def test_check_then_package_through_the_page(app, delivery, tmp_path, needs_ffmp
 
 
 def test_a_profile_is_pinned_and_switched_through_the_page(app, delivery, tmp_path):
-    from backlog_kit import profiles
+    from sipright import profiles
 
     mine = profiles.duplicate(profiles.find("meap"), "Ours")
     out = tmp_path / "results"
@@ -182,7 +182,7 @@ def test_one_run_at_a_time(app, tmp_path, monkeypatch):
 
 
 def test_the_built_in_profiles_are_found_installed_or_not(tmp_path, monkeypatch):
-    from backlog_kit import profiles
+    from sipright import profiles
 
     assert (profiles.builtin_dir() / "meap" / "spec.yaml").is_file()
     monkeypatch.setattr(profiles, "HERE", tmp_path / "pkg")

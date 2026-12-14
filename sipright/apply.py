@@ -16,8 +16,8 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from backlog_kit import csvio
-from backlog_kit.inventory import QUARANTINE
+from sipright import csvio
+from sipright.inventory import QUARANTINE
 
 LOG_FIELDS = ["when", "action", "path", "target", "result", "detail"]
 

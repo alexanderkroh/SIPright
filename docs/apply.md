@@ -4,8 +4,8 @@
 changes files, so it's the most careful.
 
 ```sh
-backlog-kit apply FOLDER decisions.csv          # a dry run: what would happen
-backlog-kit apply FOLDER decisions.csv --do     # do it
+sipright apply FOLDER decisions.csv          # a dry run: what would happen
+sipright apply FOLDER decisions.csv --do     # do it
 ```
 
 **The CSV** needs `path` and `action` columns (`duplicates.csv` after review has them):

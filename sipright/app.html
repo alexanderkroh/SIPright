@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>backlog-kit</title>
+<title>SIPright</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -203,7 +203,7 @@
 </style>
 </head>
 <body>
-<header class="top"><b>backlog-kit</b><span id="version"></span></header>
+<header class="top"><b>SIPright</b><span id="version"></span></header>
 
 <div class="layout">
   <form class="slip" id="slip" autocomplete="off">
@@ -732,7 +732,7 @@ function metadata(panel, r) {
 
 function duplicates(panel, r) {
   if (!r.duplicates.length) { panel.append(h("p", { class: "note" }, "No two files have the same contents.")); return; }
-  panel.append(h("p", { class: "note" }, "Files with identical contents. Nothing is removed here: to act on these, edit duplicates.csv in the results folder and run backlog-kit apply, which moves removed files aside rather than deleting them."));
+  panel.append(h("p", { class: "note" }, "Files with identical contents. Nothing is removed here: to act on these, edit duplicates.csv in the results folder and run sipright apply, which moves removed files aside rather than deleting them."));
   const groups = new Map();
   for (const d of r.duplicates) { if (!groups.has(d.group)) groups.set(d.group, []); groups.get(d.group).push(d); }
   for (const [, items] of groups) panel.append(h("div", { class: "group" },

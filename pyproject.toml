@@ -3,9 +3,9 @@ requires = ["hatchling>=1.24"]
 build-backend = "hatchling.build"
 
 [project]
-name = "backlog-kit"
-version = "0.7.0"
-description = "Small, documented scripts for getting a digital backlog under control: inventory, spec checks, duplicates and orphans, reviewed actions, and preservation packages."
+name = "sipright"
+version = "0.8.0"
+description = "Get digitization batches ready for repository ingest: check batches against a policy profile, fix what can be fixed with approval, record every change as PREMIS, and package for ingest."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -17,14 +17,14 @@ excel = ["openpyxl>=3.1"]
 dev = ["pytest>=8.0", "lxml>=5.0", "ruff>=0.5", "openpyxl>=3.1"]
 
 [project.scripts]
-backlog-kit = "backlog_kit.cli:main"
+sipright = "sipright.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["backlog_kit"]
+packages = ["sipright"]
 
 [tool.hatch.build.targets.wheel.force-include]
 # The built-in policy profiles go in installed copies too, for the app to offer.
-"profiles" = "backlog_kit/examples/profiles"
+"profiles" = "sipright/examples/profiles"
 
 [tool.ruff]
 line-length = 100

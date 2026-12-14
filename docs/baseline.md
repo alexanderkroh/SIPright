@@ -5,11 +5,11 @@ since. It answers the question to ask before submitting: what is different from 
 started, and does the history explain every difference?
 
 ```sh
-backlog-kit baseline set inventory.csv --note "as received from the scanning team"
+sipright baseline set inventory.csv --note "as received from the scanning team"
 # ... later, after a new inventory:
-backlog-kit baseline compare inventory.csv          # writes changes.csv; exit 1 if any unrecorded
+sipright baseline compare inventory.csv          # writes changes.csv; exit 1 if any unrecorded
 # describe the unrecorded changes in changes.csv's type, description and program columns, then:
-backlog-kit baseline record changes.csv
+sipright baseline record changes.csv
 ```
 
 The baseline, history and changes live beside the inventory (or in `--dir`). In the app,

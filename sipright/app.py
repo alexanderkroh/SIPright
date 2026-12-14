@@ -1,6 +1,6 @@
 """app: the steps in a page in your browser, for people who'd rather not use a terminal.
 
-    backlog-kit app [--port 8765] [--no-browser]
+    sipright app [--port 8765] [--no-browser]
 
 A small web server on your own computer (it answers only to this computer, never the
 network), using nothing outside Python's standard library. Pick a batch folder and its
@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from backlog_kit import (
+from sipright import (
     __version__,
     baseline,
     check,
@@ -43,6 +43,13 @@ HERE = Path(__file__).resolve().parent
 LIMIT = 20_000  # rows sent to the page per table; the CSV has the rest
 SHEETS = {".csv", ".xlsx", ".xlsm"}
 CONFIGS = {".yaml", ".yml"}
+
+
+def home_dir() -> Path:
+    """Where results go unless you choose: ~/sipright, or ~/backlog-kit while that's the one
+    there (from before the rename), so earlier batches keep their baselines and profiles."""
+    new, old = Path.home() / "sipright", Path.home() / "backlog-kit"
+    return old if old.is_dir() and not new.exists() else new
 
 
 def default_profile() -> profiles.Profile | None:
@@ -386,7 +393,7 @@ class App:
             "profile_problems": [{"folder": f, "why": w} for f, w in problems],
             "version": __version__,
             "home": str(Path.home()),
-            "out_base": str(Path.home() / "backlog-kit"),
+            "out_base": str(home_dir()),
             "profiles": [p.view() for p in profiles.available()],
             "profile": str(first.path) if first else "",
             "profiles_dir": str(profiles.user_dir()),
@@ -398,7 +405,7 @@ class App:
         app = self
 
         class Handler(BaseHTTPRequestHandler):
-            server_version = f"backlog-kit/{__version__}"
+            server_version = f"sipright/{__version__}"
 
             def log_message(self, *args):  # keep the terminal quiet
                 pass
@@ -503,7 +510,7 @@ def main(port: int = 8765, open_browser: bool = True) -> int:
         app = App(port)
     except OSError:
         app = App(0)  # that port's taken: any free one
-    print(f"backlog-kit is running at {app.url}")
+    print(f"SIPright is running at {app.url}")
     print("Keep this window open while you use it; press Ctrl+C here to stop.")
     if open_browser:
         threading.Timer(0.5, webbrowser.open, [app.url]).start()

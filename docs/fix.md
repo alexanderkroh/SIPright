@@ -5,11 +5,11 @@ records every change. Some problems can be fixed safely by a program, some could
 tool were installed, and some only a person can fix. `fix` sorts them into those three.
 
 ```sh
-backlog-kit fix FOLDER --inventory inventory.csv --spec spec.yaml \
+sipright fix FOLDER --inventory inventory.csv --spec spec.yaml \
     [--metadata sheet.xlsx --map map.yaml] -o fixes.csv
 # put yes in the approve column of the fixes you want, then:
-backlog-kit fix FOLDER --apply fixes.csv [--metadata sheet.xlsx --map map.yaml]        # a dry run
-backlog-kit fix FOLDER --apply fixes.csv [--metadata sheet.xlsx --map map.yaml] --do   # make them
+sipright fix FOLDER --apply fixes.csv [--metadata sheet.xlsx --map map.yaml]        # a dry run
+sipright fix FOLDER --apply fixes.csv [--metadata sheet.xlsx --map map.yaml] --do   # make them
 ```
 
 In the app, the same thing is the **Fixes** tab: Find fixes, untick any you don't want,
@@ -82,10 +82,10 @@ or in the app's results folder) as a PREMIS event:
 | `type` | PREMIS event type: filename change, migration, quarantine, metadata modification |
 | `path`, `new_path` | the file before and after |
 | `sha256`, `new_sha256` | its checksum before and after |
-| `program` | what made the change (backlog-kit, or FFmpeg with its version) |
+| `program` | what made the change (SIPright, or FFmpeg with its version) |
 | `approved_by` | the person who approved it (the computer's user name) |
 | `outcome`, `detail` | success or failure, and how it was checked |
-| `basis` | how it's known: `verified` (made and checked by backlog-kit), `reported` (a person said what they did), `observed` (seen, not described) |
+| `basis` | how it's known: `verified` (made and checked by SIPright), `reported` (a person said what they did), `observed` (seen, not described) |
 
 `package` writes each object's events into its METS, as PREMIS 3 events in `digiprovMD`
 sections linked from the files they concern, following a file back through its earlier

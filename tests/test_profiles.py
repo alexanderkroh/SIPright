@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from backlog_kit import baseline, csvio, inventory, profiles
-from backlog_kit.cli import main
+from sipright import baseline, csvio, inventory, profiles
+from sipright.cli import main
 
 quiet = {"log": lambda *_: None}
 
@@ -131,7 +131,7 @@ def test_packages_say_which_rules_the_batch_was_held_to(delivery, tmp_path, shee
 
     from test_steps import _mets_schema
 
-    from backlog_kit import package
+    from sipright import package
 
     etree, schema = _mets_schema()
     out = tmp_path / "results"
@@ -155,7 +155,7 @@ def test_packages_say_which_rules_the_batch_was_held_to(delivery, tmp_path, shee
 
 def _rules_broken(profile_id, **file):
     """The rules one file breaks under a built-in profile's spec (its material given)."""
-    from backlog_kit import check
+    from sipright import check
 
     row = {"size": "20000000", "kind": "image", "images_in_file": "1", **file}
     spec = check.load(profiles.find(profile_id).spec)
@@ -193,7 +193,7 @@ def test_fadgi_rules_follow_the_material():
     neg = {**PAGE, "material": "negatives", "bit_depth": "16", "color_mode": "I;16"}
     assert _rules_broken("fadgi", **neg) == ["dpi"]
     # 2000 ppi passes for a large negative, with a warning for a small one
-    from backlog_kit import check
+    from sipright import check
 
     spec = check.load(profiles.find("fadgi").spec)
     found = list(
@@ -235,7 +235,7 @@ def test_fadgi_sound_and_video_are_the_same_whatever_the_material():
 
 
 def test_materials_come_from_the_sheet_then_the_name_then_the_default(tmp_path):
-    from backlog_kit import check, csvio, materials
+    from sipright import check, csvio, materials
 
     fadgi = profiles.find("fadgi")
     spec = check.load(fadgi.spec)
@@ -279,7 +279,7 @@ def test_materials_come_from_the_sheet_then_the_name_then_the_default(tmp_path):
 
 
 def test_checking_writes_each_files_material(delivery, tmp_path):
-    from backlog_kit import check, csvio
+    from sipright import check, csvio
 
     out = tmp_path / "results"
     inventory.run(delivery, out / "inventory.csv", **quiet)
@@ -291,3 +291,21 @@ def test_checking_writes_each_files_material(delivery, tmp_path):
     assert {r["source"] for r in mats} <= {"name", "assumed"}
     issues = csvio.read(out / "issues.csv")
     assert all(i["material"] for i in issues if i["kind"] in ("image", "documents", "photographs"))
+
+
+def test_profiles_made_before_the_rename_are_still_found(tmp_path, monkeypatch):
+    from sipright import app
+
+    monkeypatch.delenv("SIPRIGHT_PROFILES")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert profiles.user_dir() == tmp_path / "sipright/profiles"
+    assert app.home_dir() == tmp_path / "sipright"
+    (tmp_path / "backlog-kit/profiles").mkdir(parents=True)
+    assert profiles.user_dir() == tmp_path / "backlog-kit/profiles"
+    assert app.home_dir() == tmp_path / "backlog-kit"
+    monkeypatch.setenv("BACKLOG_KIT_PROFILES", str(tmp_path / "elsewhere"))
+    assert profiles.user_dir() == tmp_path / "elsewhere"  # the old setting still counts
+    monkeypatch.delenv("BACKLOG_KIT_PROFILES")
+    (tmp_path / "sipright").mkdir()
+    assert profiles.user_dir() == tmp_path / "sipright/profiles"  # once the new one exists
+    assert app.home_dir() == tmp_path / "sipright"

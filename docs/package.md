@@ -5,7 +5,7 @@ from a folder of files and a metadata spreadsheet with one row per object. It fo
 Merritt's documentation and, where that's silent, what Merritt's ingest code does.
 
 ```sh
-backlog-kit package FOLDER --metadata sheet.xlsx --map profiles/meap/map.yaml \
+sipright package FOLDER --metadata sheet.xlsx --map profiles/meap/map.yaml \
     [--as zips|manifests] [--inventory inventory.csv] [--base-url https://...] -o packages/
 ```
 
