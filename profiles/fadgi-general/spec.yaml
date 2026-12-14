@@ -1,0 +1,104 @@
+# A FADGI profile: three stars for books, documents and oversize items in general collections.
+#
+# Written from the Federal Agencies Digital Guidelines Initiative's Technical Guidelines for
+# Digitizing Cultural Heritage Materials, 3rd edition (May 2023): the file naming chapter (9)
+# and the Bound Volumes: General Collections (3.2), and Oversize Items (3.6), table at three stars. FADGI rates images by material and by level, from
+# one star to four; three is the level it asks programs to reach where they can. For
+# another material or level, duplicate this profile and change the image rules (the
+# guidelines' tables give ppi, bit depth and colour spaces for each).
+#
+# Most of a FADGI star rating is measured image quality: colour accuracy, sharpness, noise,
+# tone, from a target imaged with the work. That needs imaging software (OpenDICE, Golden
+# Thread and the like) and isn't checked here. What is checked is what can be read from the
+# files: format, resolution, bit depth, colour mode and profile, and the names.
+#
+# It is not an official FADGI file. Check it against the current guidelines before relying
+# on it. Where the guidelines set a requirement, the rule is an error; where they recommend,
+# a warning.
+name: "FADGI 3-star: books and documents"
+source: https://www.digitizationguidelines.gov/guidelines/digitize-technical.html
+
+system_files: [".DS_Store", "Thumbs.db", "desktop.ini", "._*", "~$*", "*.tmp"]
+
+filenames:
+  # Chapter 9: lowercase, no spaces or special characters, a period only before a
+  # three-character extension, which must always be there, and best kept to 32 characters.
+  # Underscores and hyphens are allowed between parts.
+  files:
+    pattern: '^(?=.{1,32}$)[a-z0-9]+([_-][a-z0-9]+)*\.[a-z0-9]{3}$'
+    expected: "lowercase letters, numbers, _ and -, a 3-letter extension, 32 characters at most, like coll042_0001.tif"
+    severity: error
+    why: "Lowercase, no spaces or symbols, a three-letter extension, 32 characters at most"
+  # Folders may organize the files (names then need only be unique within a folder); no
+  # spaces or symbols in them either.
+  folders:
+    pattern: '^[A-Za-z0-9]+([_-][A-Za-z0-9]+)*$'
+    expected: "letters, numbers, _ and -, no spaces"
+    severity: warning
+    why: "Folder names without spaces or symbols"
+
+kinds:
+  image:
+    match: {kind: image}
+    require:
+      # TIFF or JPEG 2000 masters; PDF/A is allowed for some materials too, but its pages'
+      # resolution can't be read here, so it isn't accepted in this profile.
+      - {field: extension, in: [tif, jp2], expected: "a TIFF (.tif) or JPEG 2000 (.jp2)",
+         severity: error, why: "TIFF or JPEG 2000 masters"}
+      # Lossless only: TIFFs uncompressed, or LZW or ZIP. (Whether a JPEG 2000 is lossless
+      # isn't read; make sure it is.)
+      - {field: compression, in: [none, raw, tiff_raw, tiff_lzw, tiff_adobe_deflate, tiff_deflate],
+         expected: "uncompressed, or LZW or ZIP", severity: error, when_extension: [tif],
+         why: "Lossless masters: uncompressed, LZW or ZIP"}
+      # The resolution must be in the file: without it, an image isn't FADGI compliant.
+      - {field: dpi, min: 294, expected: "at least 300 ppi (294, with FADGI's 2% tolerance)", severity: error,
+         why: "300 ppi at three stars, less 2%"}
+      - {field: bit_depth, in: [8, 16], expected: "8 or 16 bits per channel", severity: error,
+         why: "8 or 16 bits per channel"}
+      - {field: color_mode, in: [L, "I;16", "I;16B", RGB], expected: "greyscale or colour", severity: error,
+         why: "Greyscale or colour"}
+      - {field: icc_profile, contains: ["Gray Gamma 2.2", sRGB, "Adobe RGB", ProPhoto, eciRGB], severity: error,
+         expected: "Gray Gamma 2.2, sRGB, Adobe RGB (1998), ProPhoto or eciRGB v2", why: "A colour space FADGI lists, embedded as a profile"}
+
+  audio:
+    match: {kind: audio}
+    # FADGI's audio-visual group publishes embedding and testing guidelines, not one target
+    # format. These rules follow the National Archives' preservation master for audio (AUD-P1),
+    # which embeds metadata by FADGI's Broadcast WAVE guidelines: BWF, uncompressed, 96 kHz,
+    # 24-bit, the sound field as in the original.
+    require:
+      - {field: extension, in: [wav, bwf], expected: "a Broadcast WAV (.wav)", severity: error,
+         why: "Broadcast WAV preservation masters"}
+      - {field: audio_codec, in: [pcm_s24le], expected: "uncompressed 24-bit sound",
+         severity: error, why: "Uncompressed 24-bit PCM"}
+      - {field: bwf, in: ["yes"], expected: "a Broadcast WAV, with its description (bext) chunk",
+         severity: error, why: "Metadata embedded in the bext chunk, by FADGI's guidelines"}
+      - {field: sample_rate, in: [96000], expected: "96 kHz", severity: error,
+         why: "96 kHz preservation masters"}
+      - {field: bit_depth, in: [24], expected: "24-bit", severity: error,
+         why: "24-bit preservation masters"}
+    # Not checked: what the bext Description and Originator fields say (FADGI "strongly
+    # recommends" both), the coding history, or the converter's performance (FADGI's ADCTest).
+
+  video:
+    match: {kind: video}
+    # FADGI compares video target formats rather than choosing one. These rules take the
+    # Library of Congress's preferred formats: FFV1 (version 3) in Matroska, preferred since
+    # 2023, or uncompressed video in a QuickTime .mov.
+    require:
+      - {field: extension, in: [mkv, mov], expected: ".mkv (FFV1) or .mov (uncompressed)",
+         severity: error, why: "FFV1 in Matroska, or uncompressed QuickTime"}
+      - {field: video_codec, in: [ffv1], expected: "FFV1 video", severity: error,
+         when_extension: [mkv], why: "FFV1 in Matroska"}
+      - {field: video_codec, in: [v210, rawvideo, r210, v410, uyvy422, yuv4],
+         expected: "uncompressed video", severity: error, when_extension: [mov],
+         why: "Uncompressed video in QuickTime"}
+      - {field: pixel_format, in: [yuv422p10le, yuv422p10be, yuv422p10], severity: warning,
+         expected: "10-bit 4:2:2 colour", why: "10-bit 4:2:2 YUV for videotape"}
+      - {field: audio_codec, in: [pcm_s24le, pcm_s24be], severity: warning, if_present: true,
+         expected: "24-bit uncompressed sound", why: "Uncompressed 24-bit sound"}
+      - {field: sample_rate, in: [48000], severity: warning, if_present: true,
+         expected: "48 kHz sound", why: "48 kHz sound"}
+    # Not checked: the FFV1 version, slice CRCs or the closed captions and timecode the
+    # Library notes Matroska doesn't yet carry as well as other formats. Access copies aren't
+    # required here; add a `pairs:` rule, as in the MEAP profile, if your program wants them.

@@ -15,6 +15,30 @@ backlog-kit profile show batch07/                          # which rules, and ha
 
 In the app, choose the profile under **Policy profile** before the first check.
 
+## The built-in profiles
+
+| Profile | For | Written from |
+| --- | --- | --- |
+| MEAP digitization (example) | Batches for the Modern Endangered Archives Program: MEAP's naming, one folder level, 400–600 dpi 8-bit sRGB TIFFs, BWF audio, uncompressed or FFV1 video with an .mp4 access copy, and MEAP's metadata template | MEAP's guides for grantees and Merritt's guidelines |
+| FADGI 3-star: books and documents | Bound volumes, unbound documents and oversize items from general collections: 300 ppi, 8 or 16-bit, greyscale or colour, TIFF or JPEG 2000 | FADGI's Technical Guidelines (3rd edition, 2023), sections 3.2 and 3.6 and chapter 9 |
+| FADGI 3-star: prints and photographs | Photographic prints: 400 ppi, 8 or 16-bit colour in Adobe RGB, ProPhoto or eciRGB v2 (not sRGB) | FADGI's Technical Guidelines, section 3.8 |
+
+The two FADGI profiles share their naming rules (lowercase, a three-letter extension, 32
+characters at most), sound (NARA's 96 kHz/24-bit Broadcast WAV master) and video (the
+Library of Congress's preferred FFV1 in Matroska, or uncompressed QuickTime), and a column
+map for a plain metadata sheet, since FADGI sets no template. They check what can be read
+from the files; FADGI's measured image quality (colour accuracy, sharpness, noise) needs
+imaging software and a target. For another material or star level, duplicate one and change
+its image rules from FADGI's tables.
+
+The same files can pass one policy and fail another. Pyramid TIFFs, 16-bit images and
+folders two levels deep are errors under MEAP and fine under FADGI. An sRGB photograph passes
+MEAP and fails FADGI's photographs profile, and a 48 kHz WAV is a MEAP warning but a FADGI
+error.
+
+None of these is an official file of MEAP or FADGI, and both update their guidance: check
+a profile against the current version before relying on it.
+
 ## What a profile is
 
 A folder:
@@ -26,8 +50,11 @@ A folder:
 | `map.yaml` | Which column of the sheet says what, and how packages are made ([match](match.md), [package](package.md)). Optional: without one, a batch can be checked but not packaged |
 
 **Built-in profiles** come with backlog-kit (`profiles/` in this repository) and are never
-changed in place. **Yours** live in `~/backlog-kit/profiles`, or wherever the
-`BACKLOG_KIT_PROFILES` environment variable points. `profile duplicate` copies one there as
+changed in place. **Yours** live apart from them, in `~/backlog-kit/profiles` (or wherever
+the `BACKLOG_KIT_PROFILES` environment variable points): the app names that folder under the
+profile menu, with a button to open it, and `profile list` and `profile duplicate` print it.
+A profile that can't be read (a typo in its YAML, say) is listed with the reason, not left
+out without a word. `profile duplicate` copies one there as
 version 1 of a new profile, noting what it's based on ("MEAP digitization (example) v1").
 
 A profile is plain files, so it can be shared. An archive can send its profile to the people

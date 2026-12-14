@@ -1,0 +1,8 @@
+# A policy profile: see docs/profiles.md.
+name: "FADGI 3-star: prints and photographs"
+version: 1
+description: >-
+  Photographic prints at three stars: 400 ppi, 8 or 16-bit colour, in Adobe RGB, ProPhoto or eciRGB v2. Written from FADGI's Technical Guidelines for Digitizing Cultural Heritage Materials
+  (3rd edition, 2023), with the National Archives' audio preservation master and the Library
+  of Congress's preferred video formats. Checks what can be read from the files, not measured
+  image quality. Not an official FADGI file.

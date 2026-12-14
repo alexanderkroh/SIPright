@@ -25,7 +25,10 @@ def _bump(prof, version):
 
 
 def test_the_built_in_profile(own_profiles):
-    (meap,) = profiles.available()
+    found = {p.id: p for p in profiles.available()}
+    assert set(found) == {"meap", "fadgi-general", "fadgi-photographs"}
+    assert all(p.builtin for p in found.values())
+    meap = found["meap"]
     assert meap.builtin and meap.id == "meap" and meap.version == "1" and meap.map
     assert "MEAP" in meap.name and meap.checksum == profiles.checksum(meap.path)
     assert profiles.find("meap").path == meap.path == profiles.find(meap.name.upper()).path
@@ -40,12 +43,15 @@ def test_duplicating_to_change(own_profiles):
     assert mine.version == "1" and mine.based_on == meap.label()
     assert mine.spec.read_bytes() == meap.spec.read_bytes()
     assert profiles.duplicate(meap, "UCLA variant").id == "ucla-variant-2"  # never overwritten
-    assert [p.name for p in profiles.available()][1:] == ["UCLA variant", "UCLA variant"]
+    yours = [p.name for p in profiles.available() if not p.builtin]
+    assert yours == ["UCLA variant", "UCLA variant"]
     # A folder that isn't a readable profile is left out of the list, not fatal
     (own_profiles / "broken").mkdir()
     (own_profiles / "broken/profile.yaml").write_text("name: [unclosed\n")
     (own_profiles / "broken/spec.yaml").write_text("filenames: {}\n")
-    assert len(profiles.available()) == 3
+    problems = []
+    assert len([p for p in profiles.available(problems) if not p.builtin]) == 2
+    assert problems and problems[0][0].endswith("broken")
     with pytest.raises(ValueError, match="can't be read"):
         profiles.load(own_profiles / "broken")
 
@@ -145,3 +151,60 @@ def test_packages_say_which_rules_the_batch_was_held_to(delivery, tmp_path, shee
     obj = doc.find(".//m:structMap/m:div", ns)
     assert obj.get("ADMID") == "EVENT1"  # linked from the object, not from each file
     assert all(f.get("ADMID") is None for f in doc.findall(".//m:file", ns))
+
+
+def _rules_broken(profile_id, **file):
+    """The rules one file breaks under a built-in profile's spec."""
+    from backlog_kit import check
+
+    row = {"size": "20000000", "kind": "image", "images_in_file": "1", **file}
+    spec = check.load(profiles.find(profile_id).spec)
+    return sorted({i["rule"] for i in check.issues([row], spec)})
+
+
+GOOD_PHOTO = {"path": "coll042_0001.tif", "compression": "raw", "dpi": "400", "bit_depth": "16",
+              "color_mode": "RGB", "icc_profile": "Adobe RGB (1998)"}  # fmt: skip
+
+
+def test_the_fadgi_profiles_hold_files_to_fadgi_not_meap():
+    # A 16-bit Adobe RGB photograph at 400 ppi: FADGI three stars, but not MEAP's 8-bit sRGB
+    assert _rules_broken("fadgi-photographs", **GOOD_PHOTO) == []
+    assert _rules_broken("fadgi-general", **GOOD_PHOTO) == []
+    assert _rules_broken("meap", **GOOD_PHOTO) == ["bit_depth", "icc_profile"]
+    # An sRGB print: fine for a book page, not for a photograph at three stars
+    srgb = {**GOOD_PHOTO, "bit_depth": "8", "icc_profile": "sRGB IEC61966-2.1"}
+    assert _rules_broken("fadgi-photographs", **srgb) == ["icc_profile"]
+    assert _rules_broken("fadgi-general", **srgb) == []
+    # A 300 ppi greyscale page in Gray Gamma 2.2, LZW compressed
+    page = {**GOOD_PHOTO, "dpi": "300", "color_mode": "L", "bit_depth": "8",
+            "icc_profile": "Gray Gamma 2.2", "compression": "tiff_lzw"}  # fmt: skip
+    assert _rules_broken("fadgi-general", **page) == []
+    assert _rules_broken("fadgi-photographs", **page) == ["color_mode", "dpi", "icc_profile"]
+    # No resolution in the file isn't compliant; JPEG-compressed TIFFs aren't lossless
+    assert _rules_broken("fadgi-general", **{**page, "dpi": ""}) == ["dpi"]
+    assert _rules_broken("fadgi-general", **{**page, "compression": "jpeg"}) == ["compression"]
+    # FADGI's names: lowercase, a three-letter extension, 32 characters at most
+    for bad in ("Coll042_0001.tif", "coll042 0001.tif", "coll042_0001.tiff",
+                "collection_042_box_12_folder_7_0001.tif"):  # fmt: skip
+        assert "file name" in _rules_broken("fadgi-general", **{**page, "path": bad}), bad
+    assert _rules_broken("fadgi-general", **{**page, "path": "coll-042/coll042_0001.tif"}) == []
+
+
+def test_the_fadgi_profiles_sound_and_video():
+    wav = {"kind": "audio", "path": "tape_001.wav", "audio_codec": "pcm_s24le",
+           "sample_rate": "96000", "bit_depth": "24", "bwf": "yes"}  # fmt: skip
+    assert _rules_broken("fadgi-general", **wav) == []
+    low = {**wav, "sample_rate": "48000", "bwf": "no"}
+    assert _rules_broken("fadgi-general", **low) == ["bwf", "sample_rate"]
+    mkv = {
+        "kind": "video",
+        "path": "reel_001.mkv",
+        "video_codec": "ffv1",
+        "pixel_format": "yuv422p10le",
+        "audio_codec": "pcm_s24le",
+        "sample_rate": "48000",
+    }
+    assert _rules_broken("fadgi-general", **mkv) == []
+    assert _rules_broken("fadgi-general", **{**mkv, "path": "reel_001.mov"}) == ["video_codec"]
+    # No access copy is required, unlike MEAP
+    assert "access copy" in _rules_broken("meap", **mkv)

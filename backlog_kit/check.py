@@ -61,8 +61,10 @@ def _broken(rule: dict, row: dict) -> tuple[str, str] | None:
         allowed = [str(x).lower() for x in rule["in"]]
         if text.lower() not in allowed:
             return " or ".join(str(x) for x in rule["in"]), text or "(none)"
-    if "contains" in rule and rule["contains"].lower() not in text.lower():
-        return f"contains {rule['contains']}", text or "(none)"
+    if "contains" in rule:  # one piece of text, or a list: any of them will do
+        want = rule["contains"] if isinstance(rule["contains"], list) else [rule["contains"]]
+        if not any(str(w).lower() in text.lower() for w in want):
+            return f"contains {' or '.join(str(w) for w in want)}", text or "(none)"
     if "min" in rule or "max" in rule:
         n = _number(found)
         lo, hi = rule.get("min"), rule.get("max")

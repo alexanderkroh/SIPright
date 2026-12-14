@@ -25,7 +25,7 @@ backlog-kit check inventory.csv --spec profiles/meap/spec.yaml -o issues.csv
 - `kinds`: for each kind of file (matched by `kind` or `extensions`), a list of rules. Each
   rule names an inventory column (or `extension`, `size_mb`, or `bit_rate_mbps`) and one of:
   - `in`: a list of allowed values
-  - `contains`: text that must appear
+  - `contains`: text that must appear, or a list of which any one will do
   - `min` / `max`: a numeric range
 
   A rule may also have `expected` (what the report says was expected, in plain words, such as

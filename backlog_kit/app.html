@@ -222,6 +222,10 @@
         column of the sheet says what. The first check pins it to the batch.</p>
       <select id="profile" class="profile-pick"></select>
       <p class="hint profile-about" id="profile-about"></p>
+      <div id="profile-problems"></div>
+      <p class="hint">Your own profiles are kept apart from the built-in ones, in
+        <span class="path" id="profiles-dir"></span>.
+        <button class="btn quiet" type="button" id="profiles-show">Show my profiles folder</button></p>
     </div>
     <div id="files" hidden>
       <div class="field">
@@ -475,8 +479,16 @@ function profileChosen() {
   if (files) requestAnimationFrame(() => { showEnd($("spec")); showEnd($("map")); });
 }
 $("profile").addEventListener("change", profileChosen);
-const refreshProfiles = () => api("/api/profiles")
-  .then((list) => showProfiles(list, $("profile").value)).catch(() => {});
+$("profiles-show").addEventListener("click", () =>
+  api("/api/profiles/reveal", {}).catch((e) => showError(e.message)));
+const refreshProfiles = () => api("/api/profiles").then((d) => {
+  showProfiles(d.profiles, $("profile").value); showProblems(d.problems);
+}).catch(() => {});
+// A profile that can't be read is named, so a typo doesn't make it vanish without a word
+function showProblems(problems) {
+  $("profile-problems").replaceChildren(...problems.map((p) =>
+    h("p", { class: "hint err-text" }, `Can't use ${p.folder}: ${p.why}`)));
+}
 // What a step is told to check against; a batch with a pinned profile uses that whatever is sent
 const rules = () => usingFiles()
   ? { spec: $("spec").value.trim(), map_path: $("map").value.trim() }
@@ -977,6 +989,8 @@ api("/api/defaults").then((d) => {
   $("version").textContent = `version ${d.version}, running on this computer`;
   $("spec").value = d.spec; $("map").value = d.map;
   showProfiles(d.profiles, d.profile);
+  $("profiles-dir").textContent = d.profiles_dir;
+  showProblems(d.profile_problems);
 }).catch((e) => showError(e.message));
 </script>
 </body>

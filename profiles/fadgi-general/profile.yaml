@@ -1,0 +1,8 @@
+# A policy profile: see docs/profiles.md.
+name: "FADGI 3-star: books and documents"
+version: 1
+description: >-
+  Bound volumes, unbound documents and oversize items from general collections, at three stars: 300 ppi, 8 or 16-bit, greyscale or colour. Written from FADGI's Technical Guidelines for Digitizing Cultural Heritage Materials
+  (3rd edition, 2023), with the National Archives' audio preservation master and the Library
+  of Congress's preferred video formats. Checks what can be read from the files, not measured
+  image quality. Not an official FADGI file.

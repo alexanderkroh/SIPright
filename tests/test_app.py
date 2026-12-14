@@ -151,8 +151,8 @@ def test_a_profile_is_pinned_and_switched_through_the_page(app, delivery, tmp_pa
     assert not any(i["rule"] == "folder depth" for i in r["issues"])
     assert r["history"][-1]["type"] == "policy assignment"
     assert "depth relaxed" in r["history"][-1]["detail"]
-    listed = [p["name"] for p in call(app, "/api/profiles")[1]]
-    assert listed == [profiles.find("meap").name, "Ours"]
+    listed = [p["name"] for p in call(app, "/api/profiles")[1]["profiles"]]
+    assert listed[-1] == "Ours" and profiles.find("meap").name in listed
 
 
 def test_problems_are_explained(app, tmp_path):
@@ -265,3 +265,12 @@ def test_baseline_record_and_replace_through_the_page(app, delivery, tmp_path):
     job = wait(app, call(app, "/api/run/baseline", {**base, "reason": "rescans accepted"})[1])
     assert job["status"] == "done" and job["result"]["baseline"]["total"] == 0
     assert job["result"]["baseline"]["meta"]["reason"] == "rescans accepted"
+
+
+def test_showing_your_profiles_folder(app, monkeypatch, own_profiles):
+    shown = []
+    monkeypatch.setattr(appmod, "reveal", shown.append)
+    status, d = call(app, "/api/profiles/reveal", {})
+    assert status == 200 and d["path"] == str(own_profiles) and own_profiles.is_dir()
+    assert shown == [str(own_profiles)]  # made if it wasn't there, then opened
+    assert call(app, "/api/defaults")[1]["profiles_dir"] == str(own_profiles)

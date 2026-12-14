@@ -366,7 +366,10 @@ class App:
 
     def defaults(self) -> dict:
         first = default_profile()
+        problems: list = []
+        profiles.available(problems)
         return {
+            "profile_problems": [{"folder": f, "why": w} for f, w in problems],
             "version": __version__,
             "home": str(Path.home()),
             "out_base": str(Path.home() / "backlog-kit"),
@@ -420,7 +423,10 @@ class App:
                     if url.path == "/api/defaults":
                         return self._json(200, app.defaults())
                     if url.path == "/api/profiles":
-                        return self._json(200, [p.view() for p in profiles.available()])
+                        problems: list = []
+                        found = [p.view() for p in profiles.available(problems)]
+                        return self._json(200, {"profiles": found, "problems": [
+                            {"folder": f, "why": w} for f, w in problems]})  # fmt: skip
                     if url.path == "/api/browse":
                         return self._json(200, browse(q.get("path", ""), q.get("want", "")))
                     if url.path.startswith("/api/jobs/"):
@@ -444,6 +450,10 @@ class App:
                 except ValueError:
                     return self._json(400, {"error": "that isn't JSON"})
                 try:
+                    if url.path == "/api/profiles/reveal":  # yours: made if not there yet
+                        profiles.user_dir().mkdir(parents=True, exist_ok=True)
+                        reveal(str(profiles.user_dir()))
+                        return self._json(200, {"ok": True, "path": str(profiles.user_dir())})
                     if url.path == "/api/reveal":
                         reveal(body.get("path", ""))
                         return self._json(200, {"ok": True})

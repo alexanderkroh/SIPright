@@ -295,10 +295,14 @@ def _profile(a) -> int:
     if len(a.args) != need:
         raise ValueError(f"profile {a.action} takes {need} argument{'s' if need != 1 else ''}")
     if a.action == "list":
-        for p in profiles.available():
+        problems: list = []
+        for p in profiles.available(problems):
             kind = "built in" if p.builtin else "yours"
-            print(f"{p.label():40}  {kind:8}  {p.path}")
+            print(f"{p.label():48}  {kind:8}  {p.path}")
+        for folder, why in problems:
+            print(f"Can't use {folder}: {why}", file=sys.stderr)
         print(f"Your profiles are kept in {profiles.user_dir()}")
+        return 1 if problems else 0
     elif a.action == "show":
         st = profiles.status(Path(a.args[0]))
         if st is None:
@@ -319,7 +323,9 @@ def _profile(a) -> int:
         if not a.name:
             raise ValueError("profile duplicate needs --as NAME")
         new = profiles.duplicate(profiles.find(a.args[0]), a.name)
-        print(f"{new.label()}, based on {new.based_on}, is in {new.path}")
+        print(f"{new.label()}, based on {new.based_on}, is in\n  {new.path}")
+        print(f"Your profiles are kept in {profiles.user_dir()}, apart from the built-in ones; "
+              "edit its spec.yaml and map.yaml there.")  # fmt: skip
     else:
         out = Path(a.args[1])
         profiles.pin(profiles.find(a.args[0]), out, history=out / "history.csv", reason=a.reason)

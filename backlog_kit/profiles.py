@@ -65,7 +65,12 @@ def _yaml(path: Path, what: str) -> dict:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as e:
-        raise ValueError(f"{what} in {path.parent.name} can't be read: {e}") from None
+        mark = getattr(e, "problem_mark", None)
+        where = f" at line {mark.line + 1}" if mark else ""
+        problem = getattr(e, "problem", None) or "it isn't valid YAML"
+        hint = " (put text with a colon in quotes)" if "mapping values" in problem else ""
+        raise ValueError(f"{what} in {path.parent.name} can't be read{where}: "
+                         f"{problem}{hint}") from None  # fmt: skip
     if not isinstance(data, dict):
         raise ValueError(f"{what} in {path.parent.name} should be a list of settings")
     return data
@@ -129,8 +134,9 @@ def load(folder, builtin: bool | None = None) -> Profile:
     )
 
 
-def available() -> list[Profile]:
-    """Built-in profiles first, then yours; folders that aren't readable profiles are left out."""
+def available(problems: list | None = None) -> list[Profile]:
+    """Built-in profiles first, then yours. Folders that aren't readable profiles are left
+    out, and said why in ``problems`` (a list of (folder, reason)) if one is given."""
     found = []
     for root, builtin in ((builtin_dir(), True), (user_dir(), False)):
         if not root or not root.is_dir():
@@ -139,8 +145,9 @@ def available() -> list[Profile]:
             if d.is_dir() and (d / "profile.yaml").is_file():
                 try:
                     found.append(load(d, builtin))
-                except ValueError:
-                    continue
+                except ValueError as e:
+                    if problems is not None:
+                        problems.append((str(d), str(e)))
     return found
 
 
