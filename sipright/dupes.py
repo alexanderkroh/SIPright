@@ -11,7 +11,7 @@ to `apply`.
 import re
 from collections import defaultdict
 
-from backlog_kit import csvio
+from sipright import csvio
 
 FIELDS = ["group", "sha256", "size", "path", "modified", "suggested", "action"]
 COPYISH = re.compile(

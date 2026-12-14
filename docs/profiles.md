@@ -6,11 +6,11 @@ follow (`spec.yaml`), which column of the metadata sheet says what and how packa
 profile it started with, so you always know which rules a batch was checked against.
 
 ```sh
-backlog-kit profile list                                   # the built-in profiles, and yours
-backlog-kit profile duplicate meap --as "UCLA variant"     # a copy to change
-backlog-kit profile pin "UCLA variant" batch07/            # hold this batch to it
-backlog-kit check batch07/inventory.csv -o batch07/issues.csv   # uses the pinned rules
-backlog-kit profile show batch07/                          # which rules, and has it changed?
+sipright profile list                                   # the built-in profiles, and yours
+sipright profile duplicate meap --as "UCLA variant"     # a copy to change
+sipright profile pin "UCLA variant" batch07/            # hold this batch to it
+sipright check batch07/inventory.csv -o batch07/issues.csv   # uses the pinned rules
+sipright profile show batch07/                          # which rules, and has it changed?
 ```
 
 In the app, choose the profile under **Policy profile** before the first check.
@@ -82,13 +82,17 @@ A folder:
 | `spec.yaml` | What the files should be: names, folders, formats, technical limits ([check](check.md)) |
 | `map.yaml` | Which column of the sheet says what, and how packages are made ([match](match.md), [package](package.md)). Optional: without one, a batch can be checked but not packaged |
 
-**Built-in profiles** come with backlog-kit (`profiles/` in this repository) and are never
-changed in place. **Yours** live apart from them, in `~/backlog-kit/profiles` (or wherever
-the `BACKLOG_KIT_PROFILES` environment variable points): the app names that folder under the
+**Built-in profiles** come with SIPright (`profiles/` in this repository) and are never
+changed in place. **Yours** live apart from them, in `~/sipright/profiles` (or wherever
+the `SIPRIGHT_PROFILES` environment variable points): the app names that folder under the
 profile menu, with a button to open it, and `profile list` and `profile duplicate` print it.
 A profile that can't be read (a typo in its YAML, say) is listed with the reason, not left
-out without a word. `profile duplicate` copies one there as
-version 1 of a new profile, noting what it's based on ("MEAP digitization (example) v1").
+out without a word. `profile duplicate` copies one there as version 1 of a new profile,
+noting what it's based on ("MEAP digitization (example) v1").
+
+Profiles made before SIPright was renamed from backlog-kit, in `~/backlog-kit/profiles`,
+are still found there until a `~/sipright` folder exists, and the app keeps saving results
+in `~/backlog-kit` until then too, so earlier batches keep their baselines and profiles.
 
 A profile is plain files, so it can be shared. An archive can send its profile to the people
 digitizing for it, and they can check their own batches against it before submitting.

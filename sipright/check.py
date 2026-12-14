@@ -13,7 +13,7 @@ from pathlib import PurePosixPath
 
 import yaml
 
-from backlog_kit import csvio, materials
+from sipright import csvio, materials
 
 FIELDS = ["path", "kind", "material", "rule", "expected", "found", "severity", "why"]
 

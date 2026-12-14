@@ -21,8 +21,8 @@ import fnmatch
 from collections import Counter
 from pathlib import PurePosixPath
 
-from backlog_kit import csvio
-from backlog_kit.objects import DEFAULT_SEQUENCE, Index, split_names
+from sipright import csvio
+from sipright.objects import DEFAULT_SEQUENCE, Index, split_names
 
 FIELDS = ["path", "material", "label", "source", "detail"]
 

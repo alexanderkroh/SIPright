@@ -1,39 +1,39 @@
-"""The backlog-kit command: one subcommand per step. Each reads and writes CSV, so every
+"""The sipright command (SIPright): one subcommand per step. Each reads and writes CSV, so every
 step can be checked, and corrected by hand, before the next.
 
-    backlog-kit inventory FOLDER -o inventory.csv [--previous old.csv] [--md5]
-    backlog-kit check inventory.csv --spec profiles/meap/spec.yaml -o issues.csv
+    sipright inventory FOLDER -o inventory.csv [--previous old.csv] [--md5]
+    sipright check inventory.csv --spec profiles/meap/spec.yaml -o issues.csv
         [--metadata sheet.csv --map map.yaml]   (when the rules depend on the material)
-    backlog-kit dupes inventory.csv -o duplicates.csv
-    backlog-kit match inventory.csv --metadata sheet.xlsx --map profiles/meap/map.yaml
-    backlog-kit apply FOLDER duplicates.csv [--do] [--delete]
-    backlog-kit package FOLDER --metadata sheet.xlsx --map profiles/meap/map.yaml -o packages/
+    sipright dupes inventory.csv -o duplicates.csv
+    sipright match inventory.csv --metadata sheet.xlsx --map profiles/meap/map.yaml
+    sipright apply FOLDER duplicates.csv [--do] [--delete]
+    sipright package FOLDER --metadata sheet.xlsx --map profiles/meap/map.yaml -o packages/
         [--as manifests] [--base-url https://server/packages/]
-    backlog-kit fix FOLDER --inventory inventory.csv --spec spec.yaml [--metadata --map]
-    backlog-kit fix FOLDER --apply fixes.csv [--metadata --map] [--do]
-    backlog-kit baseline set inventory.csv [--note ...]   then later:
-    backlog-kit baseline compare inventory.csv   and   backlog-kit baseline record changes.csv
-    backlog-kit profile list | show DIR | duplicate PROFILE --as NAME | pin PROFILE DIR [--reason]
-    backlog-kit app [--port 8765] [--no-browser]   (the same, in a page in your browser)
+    sipright fix FOLDER --inventory inventory.csv --spec spec.yaml [--metadata --map]
+    sipright fix FOLDER --apply fixes.csv [--metadata --map] [--do]
+    sipright baseline set inventory.csv [--note ...]   then later:
+    sipright baseline compare inventory.csv   and   sipright baseline record changes.csv
+    sipright profile list | show DIR | duplicate PROFILE --as NAME | pin PROFILE DIR [--reason]
+    sipright app [--port 8765] [--no-browser]   (the same, in a page in your browser)
 
 Where a step takes --spec or --map, --profile NAME gives both from a policy profile; and a
-results folder with a pinned profile (backlog-kit profile pin) always uses that one.
+results folder with a pinned profile (sipright profile pin) always uses that one.
 """
 
 import argparse
 import sys
 from pathlib import Path
 
-from backlog_kit import __version__
+from sipright import __version__
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        prog="backlog-kit",
+        prog="sipright",
         description=__doc__.split("\n\n")[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("--version", action="version", version=f"backlog-kit {__version__}")
+    ap.add_argument("--version", action="version", version=f"sipright {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("inventory", help="every file in a folder, in a CSV")
@@ -163,18 +163,18 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _run(a)
     except FileNotFoundError as exc:
-        print(f"backlog-kit: can't find {exc.filename}", file=sys.stderr)
+        print(f"sipright: can't find {exc.filename}", file=sys.stderr)
     except PermissionError as exc:
-        print(f"backlog-kit: not allowed to read or write {exc.filename}", file=sys.stderr)
+        print(f"sipright: not allowed to read or write {exc.filename}", file=sys.stderr)
     except (UnicodeDecodeError, ValueError) as exc:
-        print(f"backlog-kit: {exc}", file=sys.stderr)
+        print(f"sipright: {exc}", file=sys.stderr)
     return 2
 
 
 def _rules(a, folder=None) -> None:
     """--spec and --map from --profile; or, when the results folder has a pinned profile,
     from that, since a batch is held to the rules it started with."""
-    from backlog_kit import profiles
+    from sipright import profiles
 
     if getattr(a, "profile", None):
         prof = profiles.find(a.profile)
@@ -187,8 +187,8 @@ def _rules(a, folder=None) -> None:
         return
     given = [getattr(a, k, None) for k in ("spec", "map")]
     if any(g and Path(g).resolve().parent != pinned.path for g in given):
-        print(f"backlog-kit: {folder} is pinned to {meta['name']} v{meta['version']}; using "
-              "that (see backlog-kit profile show)", file=sys.stderr)  # fmt: skip
+        print(f"sipright: {folder} is pinned to {meta['name']} v{meta['version']}; using "
+              "that (see sipright profile show)", file=sys.stderr)  # fmt: skip
     if hasattr(a, "spec"):
         a.spec = pinned.spec
     if hasattr(a, "map"):
@@ -211,24 +211,24 @@ def _run(a) -> int:
     if a.command in ("check", "match", "package", "fix"):
         _rules(a, _results(a))
     if a.command == "inventory":
-        from backlog_kit import inventory
+        from sipright import inventory
 
         if not a.folder.is_dir():
             raise FileNotFoundError(2, "no such folder", str(a.folder))
         inventory.run(a.folder, a.out, a.previous, a.md5, a.no_hash)
     elif a.command == "check":
-        from backlog_kit import check
+        from sipright import check
 
         if not a.spec:
             raise ValueError("check needs --spec or --profile")
         counts = check.run(a.inventory, a.spec, a.out, metadata=a.metadata, map_path=a.map)
         return 1 if any(sev == "error" for sev, _ in counts) else 0
     elif a.command == "dupes":
-        from backlog_kit import dupes
+        from sipright import dupes
 
         dupes.run(a.inventory, a.out)
     elif a.command == "match":
-        from backlog_kit import match
+        from sipright import match
 
         if not (a.column or a.map):
             raise ValueError("match needs --column or --map")
@@ -236,20 +236,20 @@ def _run(a) -> int:
             a.inventory, a.metadata, a.column, a.out, a.ignore_extension, a.kind, map_path=a.map
         )
     elif a.command == "apply":
-        from backlog_kit import apply
+        from sipright import apply
 
         stamp = __import__("datetime").datetime.now().strftime("%Y%m%d-%H%M%S")
         log = a.log or a.decisions.with_name(f"{a.decisions.stem}.applied-{stamp}.csv")
         result = apply.run(a.folder, a.decisions, log, do=a.do, delete=a.delete)
         return 1 if result["failed"] else 0
     elif a.command == "package":
-        from backlog_kit import package
+        from sipright import package
 
         if not a.map:
             raise ValueError("package needs --map, or a --profile with a column map")
         package.run(a.folder, a.metadata, a.map, a.out, a.inventory, a.base_url, form=a.form)
     elif a.command == "fix":
-        from backlog_kit import fixes
+        from sipright import fixes
 
         if a.apply:
             history = a.history or a.apply.parent / "history.csv"
@@ -263,8 +263,8 @@ def _run(a) -> int:
             raise ValueError("fix needs --inventory and --spec (or --apply FIXES_CSV)")
         fixes.propose(a.inventory, a.spec, a.out, sheet=a.metadata, map_path=a.map)
     elif a.command == "baseline":
-        from backlog_kit import baseline
-        from backlog_kit.csvio import read as csvio_read
+        from sipright import baseline
+        from sipright.csvio import read as csvio_read
 
         where = a.dir or a.csv.parent
         history = where / "history.csv"
@@ -278,7 +278,7 @@ def _run(a) -> int:
             baseline.write_changes(result, out)
             c = result["counts"]
             print(f"{result['total']} change{'s' if result['total'] != 1 else ''} since the "
-                  f"baseline of {result['meta']['set_at']}: {c['verified']} made by backlog-kit, "
+                  f"baseline of {result['meta']['set_at']}: {c['verified']} made by SIPright, "
                   f"{c['reported']} described, {c['observed']} recorded without a description, "
                   f"{c['unrecorded']} not recorded; see {out}")  # fmt: skip
             return 1 if c["unrecorded"] else 0
@@ -289,14 +289,14 @@ def _run(a) -> int:
     elif a.command == "profile":
         return _profile(a)
     elif a.command == "app":
-        from backlog_kit import app
+        from sipright import app
 
         return app.main(a.port, open_browser=not a.no_browser)
     return 0
 
 
 def _profile(a) -> int:
-    from backlog_kit import profiles
+    from sipright import profiles
 
     need = {"list": 0, "show": 1, "duplicate": 1, "pin": 2}[a.action]
     if len(a.args) != need:

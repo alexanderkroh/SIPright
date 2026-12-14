@@ -42,17 +42,17 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from backlog_kit import __version__, check, csvio
-from backlog_kit.dupes import _rank
-from backlog_kit.inventory import QUARANTINE
-from backlog_kit.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
+from sipright import __version__, check, csvio
+from sipright.dupes import _rank
+from sipright.inventory import QUARANTINE
+from sipright.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
 
 FIELDS = ["id", "fix", "status", "path", "target", "why", "tool", "command", "sha256",
           "approve", "rule"]  # fmt: skip
 HISTORY_FIELDS = ["event", "when", "type", "path", "new_path", "sha256", "new_sha256",
                   "program", "approved_by", "outcome", "detail", "basis"]  # fmt: skip
-# How an event is known: "verified", made and checked by backlog-kit; "reported", a change a
-# person made and described; "observed", a change backlog-kit saw that no one has described.
+# How an event is known: "verified", made and checked by SIPright; "reported", a change a
+# person made and described; "observed", a change SIPright saw that no one has described.
 EVENT_TYPES = "http://id.loc.gov/vocabulary/preservation/eventType"  # PREMIS's event vocabulary
 INSTALL = {
     "ffmpeg": "Install FFmpeg: on a Mac, brew install ffmpeg; on Windows, see ffmpeg.org",
@@ -282,7 +282,7 @@ def _program(tool: str) -> str:
             return f"FFmpeg {m.group(1)}" if m else "FFmpeg"
         except (OSError, IndexError, subprocess.SubprocessError):
             return "FFmpeg"
-    return f"backlog-kit {__version__}"
+    return f"SIPright {__version__}"
 
 
 def _inside(root: Path, rel: str) -> Path:
@@ -305,7 +305,7 @@ def _move(src: Path, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists() and src.exists() and os.path.samefile(src, dest):
         # Only the case differs, on a drive that ignores case (a Mac's, Windows'): go round.
-        step = src.with_name(f"{src.name}.backlog-kit-renaming")
+        step = src.with_name(f"{src.name}.sipright-renaming")
         src.rename(step)
         step.rename(dest)
     elif dest.exists():
@@ -335,7 +335,7 @@ def _rewrap(src: Path, dest: Path) -> str:
     """src's streams copied into a Matroska file at dest, proven packet for packet."""
     if dest.exists():
         raise ValueError(f"{dest.name} is there already")
-    part = dest.with_name(f".{dest.name}.backlog-kit-part")
+    part = dest.with_name(f".{dest.name}.sipright-part")
     try:
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-map", "0:v", "-map", "0:a?",
@@ -501,7 +501,7 @@ def apply(root, fixes_csv, history, do=False, ids=None, sheet=None, map_path=Non
                 quarantined = _free(_inside(root, f"{QUARANTINE}/{rel}"))
                 _move(src, quarantined)
                 events.append(_event("quarantine", rel, quarantined.relative_to(root).as_posix(),
-                                     before, before, f"backlog-kit {__version__}", who,
+                                     before, before, f"SIPright {__version__}", who,
                                      "success", f"the original, replaced by {target}"))  # fmt: skip
                 result["renamed"][rel] = target
             else:
@@ -523,7 +523,7 @@ def apply(root, fixes_csv, history, do=False, ids=None, sheet=None, map_path=Non
             result["sheet"] = str(corrected)
             _append(history, [_event("metadata modification", str(sheet), str(corrected),
                                      sha256(Path(sheet)), sha256(corrected),
-                                     f"backlog-kit {__version__}", who, "success",
+                                     f"SIPright {__version__}", who, "success",
                                      "the sheet's names corrected to match renamed files; "
                                      "the original sheet unchanged")])  # fmt: skip
             result["events"] += 1
@@ -639,11 +639,11 @@ def replace(root, rel, new_file, history, target="", type_="capture", descriptio
     quarantined = _free(_inside(root, f"{QUARANTINE}/{rel}"))
     _move(src, quarantined)
     events = [_event("quarantine", rel, quarantined.relative_to(root).as_posix(), before, before,
-                     f"backlog-kit {__version__}", who, "success",
+                     f"SIPright {__version__}", who, "success",
                      f"the original, replaced by {target}")]  # fmt: skip
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        part = dest.with_name(f".{dest.name}.backlog-kit-part")
+        part = dest.with_name(f".{dest.name}.sipright-part")
         shutil.copy2(new_file, part)
         if sha256(part) != new_sha:
             part.unlink()
@@ -652,7 +652,7 @@ def replace(root, rel, new_file, history, target="", type_="capture", descriptio
     except (OSError, ValueError):
         _move(quarantined, src)  # put the original back
         events.append(_event("unquarantine", quarantined.relative_to(root).as_posix(), rel,
-                             before, before, f"backlog-kit {__version__}", who, "success",
+                             before, before, f"SIPright {__version__}", who, "success",
                              "put back: the replacement couldn't be copied in"))  # fmt: skip
         _append(Path(history), events)
         raise
@@ -669,7 +669,7 @@ def replace(root, rel, new_file, history, target="", type_="capture", descriptio
             result["sheet"] = str(corrected)
             _append(Path(history), [_event(
                 "metadata modification", str(sheet), str(corrected), sha256(Path(sheet)),
-                sha256(corrected), f"backlog-kit {__version__}", who, "success",
+                sha256(corrected), f"SIPright {__version__}", who, "success",
                 f"the sheet's name for {rel} changed to {target}; the original sheet unchanged",
             )])  # fmt: skip
     log(f"Replaced {rel} with {new_file.name}{f' as {target}' if target != rel else ''}")

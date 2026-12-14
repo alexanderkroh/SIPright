@@ -1,8 +1,13 @@
-# backlog-kit
+# SIPright
 
-Small, documented scripts for getting a digital backlog under control: a shared drive or
-storage folder of digitized and born-digital files that has grown faster than anyone could
-document it.
+Get digitization batches ready for repository ingest. A SIP, in preservation terms, is a Submission Information
+Package: what a producer hands a repository. SIPright helps get it right before it goes:
+it checks a batch against your policy (a profile: MEAP's and FADGI's come with it), fixes
+what can be fixed with your approval, records every change, and packages the batch for
+ingest.
+
+It was written for digitization programs whose batches arrive in shared storage faster than
+anyone can review them, and for the people preparing those batches. Formerly backlog-kit.
 
 Each step reads and writes a CSV you can open in a spreadsheet. So a person looks at every
 result, and makes every decision, before the next step acts on it. Nothing is changed
@@ -26,8 +31,8 @@ without asking twice.
 Python 3.10 or newer:
 
 ```sh
-python3 -m pip install backlog-kit          # or, from a copy of this folder: pip install .
-backlog-kit --help
+python3 -m pip install sipright          # or, from a copy of this folder: pip install .
+sipright --help
 ```
 
 Optional, and better with them: [Siegfried](https://github.com/richardlehane/siegfried) (`sf`)
@@ -37,7 +42,7 @@ FFmpeg's `ffprobe` reads audio and video properties; without it they're left bla
 ## In your browser
 
 ```sh
-backlog-kit app
+sipright app
 ```
 
 opens a page, running on your own computer, where you pick a batch folder, its metadata
@@ -54,7 +59,7 @@ approve a fix. See [docs/app.md](docs/app.md), [docs/fix.md](docs/fix.md),
 
 The rules a batch is checked against are a **profile**: a folder with the spec (what the files
 should be), the column map (which column of the sheet says what) and a note of what the
-policy is and its version. backlog-kit comes with two: one written from the Modern
+policy is and its version. SIPright comes with two: one written from the Modern
 Endangered Archives Program's guides, and one from FADGI's Technical Guidelines at three
 stars, which checks each image against the rules for what was scanned (a book page, a
 print, a negative), worked out from the metadata sheet or the file's name. Duplicate one to
@@ -68,10 +73,10 @@ package's METS. See [docs/profiles.md](docs/profiles.md).
 ## A first pass over a folder
 
 ```sh
-backlog-kit inventory "/Volumes/Projects/Batch 07" -o batch07/inventory.csv --md5
-backlog-kit check batch07/inventory.csv --spec profiles/meap/spec.yaml -o batch07/issues.csv
-backlog-kit dupes batch07/inventory.csv -o batch07/duplicates.csv
-backlog-kit match batch07/inventory.csv --metadata "Batch 07 metadata.xlsx" \
+sipright inventory "/Volumes/Projects/Batch 07" -o batch07/inventory.csv --md5
+sipright check batch07/inventory.csv --spec profiles/meap/spec.yaml -o batch07/issues.csv
+sipright dupes batch07/inventory.csv -o batch07/duplicates.csv
+sipright match batch07/inventory.csv --metadata "Batch 07 metadata.xlsx" \
     --map profiles/meap/map.yaml -o batch07/orphans.csv
 ```
 
@@ -83,8 +88,8 @@ To weed duplicates: open `duplicates.csv`, write `keep` or `remove` in the `acti
 (the `suggested` column is a starting point, not a decision), save, and:
 
 ```sh
-backlog-kit apply "/Volumes/Projects/Batch 07" batch07/duplicates.csv        # what would happen
-backlog-kit apply "/Volumes/Projects/Batch 07" batch07/duplicates.csv --do   # do it
+sipright apply "/Volumes/Projects/Batch 07" batch07/duplicates.csv        # what would happen
+sipright apply "/Volumes/Projects/Batch 07" batch07/duplicates.csv --do   # do it
 ```
 
 Removed files go to `_removed/` in the folder, keeping their paths, so the decision can be
@@ -98,7 +103,7 @@ file whose size and date haven't changed.
 ## Packaging for a repository
 
 ```sh
-backlog-kit package "/Volumes/Projects/Batch 07" --metadata "Batch 07 metadata.xlsx" \
+sipright package "/Volumes/Projects/Batch 07" --metadata "Batch 07 metadata.xlsx" \
     --map profiles/meap/map.yaml --inventory batch07/inventory.csv \
     --base-url https://files.example.org/batch07/ -o batch07/packages
 ```
@@ -139,7 +144,7 @@ against the METS schema. The MODS isn't schema-validated here.
 - **Specs and mappings are data.** When the digitization guidelines change, edit the YAML,
   not the code.
 - **Small and standard.** Python and two widely used libraries (PyYAML, Pillow); openpyxl to
-  read Excel sheets (`pip install "backlog-kit[excel]"`), and Siegfried and FFmpeg if you
+  read Excel sheets (`pip install "sipright[excel]"`), and Siegfried and FFmpeg if you
   have them.
 - **Written for the next person.** Each step has a page in [docs/](docs/) saying what it does,
   what to check, and what can go wrong.

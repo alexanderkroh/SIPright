@@ -5,7 +5,7 @@
 Nothing is changed.
 
 ```sh
-backlog-kit dupes inventory.csv -o duplicates.csv
+sipright dupes inventory.csv -o duplicates.csv
 ```
 
 **The suggestion.** In each group, `suggested` says `keep` for one copy and `remove` for the

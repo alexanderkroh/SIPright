@@ -5,9 +5,9 @@ a terminal. Pick a batch folder and its metadata sheet, and it checks the batch 
 to fix; then it can package it.
 
 ```sh
-backlog-kit app                 # opens the page in your browser
-backlog-kit app --no-browser    # prints the address to open yourself
-backlog-kit app --port 9000     # another port (a free one is found if 8765 is taken)
+sipright app                 # opens the page in your browser
+sipright app --no-browser    # prints the address to open yourself
+sipright app --port 9000     # another port (a free one is found if 8765 is taken)
 ```
 
 Keep the terminal window open while you use the page; press Ctrl+C there to stop.
@@ -23,7 +23,7 @@ Keep the terminal window open while you use the page; press Ctrl+C there to stop
   is recorded). "Separate spec and map files instead" takes YAML files as before, with
   nothing pinned. See [profiles](profiles.md).
 - **Save results in**: where the CSVs go. It starts as a folder named after the batch, under
-  `backlog-kit` in your home folder.
+  `sipright` in your home folder.
 
 **Check batch** runs `inventory`, `check`, `dupes` and (with a sheet) `match`, and compares
 the batch with its baseline. Tick **Read every file again** to re-read every file, not just
@@ -37,7 +37,7 @@ new and changed ones (do it once before submitting). It shows:
 - **Metadata**: files no row describes, rows whose files are missing, file counts that don't
   agree, page numbering and object folders.
 - **Duplicates**: files with the same contents, and which copy to keep. Nothing is removed
-  from the page: edit `duplicates.csv` and run `backlog-kit apply` for that, so removing
+  from the page: edit `duplicates.csv` and run `sipright apply` for that, so removing
   files is always a separate, reviewed step (or a fix you approve, which sets files aside in
   `_removed/` rather than deleting them).
 - **Fixes**: what can be fixed safely (renames, clutter and copies set aside, misfiled files
@@ -49,7 +49,7 @@ new and changed ones (do it once before submitting). It shows:
   again, or set a new baseline. See [baseline](baseline.md).
 - **History**: every change made to the batch, with the program, who approved it and how it
   was checked, as recorded in `history.csv`.
-- **Package**: zips or object manifests for Merritt, as `backlog-kit package` makes them,
+- **Package**: zips or object manifests for Merritt, as `sipright package` makes them,
   with the history of each object's files in its METS.
 
 **What it writes** is exactly what the command line writes: `inventory.csv`, `issues.csv`,
@@ -66,5 +66,5 @@ the same batch again reuses the checksums of files that haven't changed, so it's
   or move files in a batch except the fixes you approve.
 
 **Needs** only Python's standard library for the page and server. Reading Excel sheets needs
-openpyxl (`pip install "backlog-kit[excel]"`), and FFmpeg and Siegfried are used if
+openpyxl (`pip install "sipright[excel]"`), and FFmpeg and Siegfried are used if
 installed, as for the command line.

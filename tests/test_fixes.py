@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from backlog_kit import csvio, fixes, inventory, package
-from backlog_kit.cli import main
+from sipright import csvio, fixes, inventory, package
+from sipright.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "profiles/meap/spec.yaml"
@@ -117,7 +117,7 @@ def test_apply(delivery, tmp_path, sheet, needs_ffmpeg):
     assert fixes._packets(delivery / "video/meap1234_reel_002.mkv") == fixes._packets(
         delivery / "_removed/video/meap1234_reel_002.mov"
     )
-    assert not list(delivery.rglob("*backlog-kit*"))  # no half-made files left behind
+    assert not list(delivery.rglob("*sipright*"))  # no half-made files left behind
 
     events = csvio.read(history)
     assert [e["type"] for e in events].count("filename change") == 4
