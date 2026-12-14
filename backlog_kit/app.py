@@ -34,6 +34,7 @@ from backlog_kit import (
     fixes,
     inventory,
     match,
+    materials,
     package,
     profiles,
 )
@@ -113,7 +114,10 @@ def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
     job.log("Reading every file again" if full else "Taking an inventory of", root)
     files = inventory.run(root, inv, previous=previous, md5=True, log=job.log)
     job.log("Checking against", Path(spec).name)
-    counts = check.run(inv, Path(spec).expanduser(), out_dir / "issues.csv", log=job.log)
+    (out_dir / "materials.csv").unlink(missing_ok=True)  # only a spec with materials writes it
+    counts = check.run(inv, Path(spec).expanduser(), out_dir / "issues.csv", log=job.log,
+                       metadata=Path(sheet).expanduser() if sheet else None,
+                       map_path=Path(map_path).expanduser() if map_path else None)  # fmt: skip
     severities: dict[str, int] = {}
     for (severity, _rule), n in counts.items():
         severities[severity] = severities.get(severity, 0) + n
@@ -143,7 +147,11 @@ def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
     issues, n_issues = _rows(out_dir / "issues.csv")
     dup_rows, n_dups = _rows(out_dir / "duplicates.csv")
     orphan_rows, n_orphans = _rows(out_dir / "orphans.csv") if sheet else ([], 0)
-    details = {r["path"]: r for r in inv_rows if r["path"] in {i["path"] for i in issues}}
+    mats = {r["path"]: r for r in csvio.read(out_dir / "materials.csv")} \
+        if (out_dir / "materials.csv").is_file() else {}  # fmt: skip
+    details = {r["path"]: {**r, **{k: v for k, v in mats.get(r["path"], {}).items()
+                                   if k != "path"}}
+               for r in inv_rows if r["path"] in {i["path"] for i in issues}}  # fmt: skip
     return {
         "folder": str(root.resolve()),
         "out": str(out_dir.resolve()),
@@ -166,6 +174,12 @@ def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
         "profile": profiles.status(out_dir),
         "chosen": chosen.view() if chosen else None,
         "rules": {"spec": str(spec), "map": str(map_path)},
+        "materials": materials.summary(
+            {
+                p: {"material": m["material"], "label": m["label"], "source": m["source"]}
+                for p, m in mats.items()
+            }
+        ),
     }
 
 

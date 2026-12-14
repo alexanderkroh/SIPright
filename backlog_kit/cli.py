@@ -3,6 +3,7 @@ step can be checked, and corrected by hand, before the next.
 
     backlog-kit inventory FOLDER -o inventory.csv [--previous old.csv] [--md5]
     backlog-kit check inventory.csv --spec profiles/meap/spec.yaml -o issues.csv
+        [--metadata sheet.csv --map map.yaml]   (when the rules depend on the material)
     backlog-kit dupes inventory.csv -o duplicates.csv
     backlog-kit match inventory.csv --metadata sheet.xlsx --map profiles/meap/map.yaml
     backlog-kit apply FOLDER duplicates.csv [--do] [--delete]
@@ -50,6 +51,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("inventory", type=Path)
     p.add_argument("--spec", type=Path)
     p.add_argument("--profile", help="a policy profile's name or folder, in place of --spec")
+    p.add_argument(
+        "--metadata",
+        type=Path,
+        help="the metadata sheet, for profiles whose rules depend on the material",
+    )
+    p.add_argument("--map", type=Path, help="the column map that reads that sheet")  # fmt: skip
     p.add_argument("-o", "--out", type=Path, default=Path("issues.csv"))
 
     p = sub.add_parser("dupes", help="files with the same contents")
@@ -214,7 +221,7 @@ def _run(a) -> int:
 
         if not a.spec:
             raise ValueError("check needs --spec or --profile")
-        counts = check.run(a.inventory, a.spec, a.out)
+        counts = check.run(a.inventory, a.spec, a.out, metadata=a.metadata, map_path=a.map)
         return 1 if any(sev == "error" for sev, _ in counts) else 0
     elif a.command == "dupes":
         from backlog_kit import dupes

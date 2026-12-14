@@ -26,7 +26,7 @@ def _bump(prof, version):
 
 def test_the_built_in_profile(own_profiles):
     found = {p.id: p for p in profiles.available()}
-    assert set(found) == {"meap", "fadgi-general", "fadgi-photographs"}
+    assert set(found) == {"meap", "fadgi"}
     assert all(p.builtin for p in found.values())
     meap = found["meap"]
     assert meap.builtin and meap.id == "meap" and meap.version == "1" and meap.map
@@ -154,7 +154,7 @@ def test_packages_say_which_rules_the_batch_was_held_to(delivery, tmp_path, shee
 
 
 def _rules_broken(profile_id, **file):
-    """The rules one file breaks under a built-in profile's spec."""
+    """The rules one file breaks under a built-in profile's spec (its material given)."""
     from backlog_kit import check
 
     row = {"size": "20000000", "kind": "image", "images_in_file": "1", **file}
@@ -162,40 +162,65 @@ def _rules_broken(profile_id, **file):
     return sorted({i["rule"] for i in check.issues([row], spec)})
 
 
-GOOD_PHOTO = {"path": "coll042_0001.tif", "compression": "raw", "dpi": "400", "bit_depth": "16",
-              "color_mode": "RGB", "icc_profile": "Adobe RGB (1998)"}  # fmt: skip
+GOOD_PHOTO = {
+    "path": "coll042_0001.tif", "compression": "raw", "dpi": "400", "bit_depth": "16",
+    "color_mode": "RGB", "icc_profile": "Adobe RGB (1998)", "material": "photographs",
+}  # fmt: skip
+PAGE = {
+    **GOOD_PHOTO, "dpi": "300", "color_mode": "L", "bit_depth": "8",
+    "icc_profile": "Gray Gamma 2.2", "compression": "tiff_lzw", "material": "books",
+}  # fmt: skip
 
 
-def test_the_fadgi_profiles_hold_files_to_fadgi_not_meap():
-    # A 16-bit Adobe RGB photograph at 400 ppi: FADGI three stars, but not MEAP's 8-bit sRGB
-    assert _rules_broken("fadgi-photographs", **GOOD_PHOTO) == []
-    assert _rules_broken("fadgi-general", **GOOD_PHOTO) == []
+def test_fadgi_rules_follow_the_material():
+    # A 16-bit Adobe RGB print at 400 ppi: FADGI three stars, but not MEAP's 8-bit sRGB
+    assert _rules_broken("fadgi", **GOOD_PHOTO) == []
     assert _rules_broken("meap", **GOOD_PHOTO) == ["bit_depth", "icc_profile"]
-    # An sRGB print: fine for a book page, not for a photograph at three stars
+    # An 8-bit sRGB print: sRGB fails for photographs, 8-bit only earns a warning
     srgb = {**GOOD_PHOTO, "bit_depth": "8", "icc_profile": "sRGB IEC61966-2.1"}
-    assert _rules_broken("fadgi-photographs", **srgb) == ["icc_profile"]
-    assert _rules_broken("fadgi-general", **srgb) == []
-    # A 300 ppi greyscale page in Gray Gamma 2.2, LZW compressed
-    page = {**GOOD_PHOTO, "dpi": "300", "color_mode": "L", "bit_depth": "8",
-            "icc_profile": "Gray Gamma 2.2", "compression": "tiff_lzw"}  # fmt: skip
-    assert _rules_broken("fadgi-general", **page) == []
-    assert _rules_broken("fadgi-photographs", **page) == ["color_mode", "dpi", "icc_profile"]
-    # No resolution in the file isn't compliant; JPEG-compressed TIFFs aren't lossless
-    assert _rules_broken("fadgi-general", **{**page, "dpi": ""}) == ["dpi"]
-    assert _rules_broken("fadgi-general", **{**page, "compression": "jpeg"}) == ["compression"]
-    # FADGI's names: lowercase, a three-letter extension, 32 characters at most
+    assert _rules_broken("fadgi", **srgb) == ["bit_depth", "icc_profile"]
+    # The same file judged as a document page is fine
+    assert _rules_broken("fadgi", **{**srgb, "material": "documents"}) == []
+    # A 300 ppi greyscale page: fine for a book, not for a loose document (colour only),
+    # a print (400 ppi, colour, wide gamut) or a negative (1500 ppi, 16-bit)
+    assert _rules_broken("fadgi", **PAGE) == []
+    assert _rules_broken("fadgi", **{**PAGE, "material": "documents"}) == [
+        "color_mode",
+        "icc_profile",
+    ]
+    assert _rules_broken("fadgi", **{**PAGE, "material": "photographs"}) == [
+        "bit_depth", "color_mode", "dpi", "icc_profile"]  # fmt: skip
+    neg = {**PAGE, "material": "negatives", "bit_depth": "16", "color_mode": "I;16"}
+    assert _rules_broken("fadgi", **neg) == ["dpi"]
+    # 2000 ppi passes for a large negative, with a warning for a small one
+    from backlog_kit import check
+
+    spec = check.load(profiles.find("fadgi").spec)
+    found = list(
+        check.issues(
+            [{**neg, "kind": "image", "dpi": "2000", "size": "1", "images_in_file": "1"}], spec
+        )
+    )
+    assert [(i["rule"], i["severity"], i["material"]) for i in found] == [
+        ("dpi", "warning", "negatives")]  # fmt: skip
+    # Newspapers are 8-bit only
+    assert _rules_broken("fadgi", **{**PAGE, "material": "newspapers", "bit_depth": "16"}) == [
+        "bit_depth"]  # fmt: skip
+    # Rules that don't depend on the material apply to all
+    assert _rules_broken("fadgi", **{**PAGE, "dpi": ""}) == ["dpi"]
+    assert _rules_broken("fadgi", **{**PAGE, "compression": "jpeg"}) == ["compression"]
     for bad in ("Coll042_0001.tif", "coll042 0001.tif", "coll042_0001.tiff",
                 "collection_042_box_12_folder_7_0001.tif"):  # fmt: skip
-        assert "file name" in _rules_broken("fadgi-general", **{**page, "path": bad}), bad
-    assert _rules_broken("fadgi-general", **{**page, "path": "coll-042/coll042_0001.tif"}) == []
+        assert "file name" in _rules_broken("fadgi", **{**PAGE, "path": bad}), bad
+    assert _rules_broken("fadgi", **{**PAGE, "path": "coll-042/coll042_0001.tif"}) == []
 
 
-def test_the_fadgi_profiles_sound_and_video():
+def test_fadgi_sound_and_video_are_the_same_whatever_the_material():
     wav = {"kind": "audio", "path": "tape_001.wav", "audio_codec": "pcm_s24le",
            "sample_rate": "96000", "bit_depth": "24", "bwf": "yes"}  # fmt: skip
-    assert _rules_broken("fadgi-general", **wav) == []
-    low = {**wav, "sample_rate": "48000", "bwf": "no"}
-    assert _rules_broken("fadgi-general", **low) == ["bwf", "sample_rate"]
+    assert _rules_broken("fadgi", **wav) == []
+    assert _rules_broken("fadgi", **{**wav, "sample_rate": "48000", "bwf": "no"}) == [
+        "bwf", "sample_rate"]  # fmt: skip
     mkv = {
         "kind": "video",
         "path": "reel_001.mkv",
@@ -204,7 +229,65 @@ def test_the_fadgi_profiles_sound_and_video():
         "audio_codec": "pcm_s24le",
         "sample_rate": "48000",
     }
-    assert _rules_broken("fadgi-general", **mkv) == []
-    assert _rules_broken("fadgi-general", **{**mkv, "path": "reel_001.mov"}) == ["video_codec"]
-    # No access copy is required, unlike MEAP
-    assert "access copy" in _rules_broken("meap", **mkv)
+    assert _rules_broken("fadgi", **mkv) == []
+    assert _rules_broken("fadgi", **{**mkv, "path": "reel_001.mov"}) == ["video_codec"]
+    assert "access copy" in _rules_broken("meap", **mkv)  # MEAP wants an .mp4; FADGI doesn't
+
+
+def test_materials_come_from_the_sheet_then_the_name_then_the_default(tmp_path):
+    from backlog_kit import check, csvio, materials
+
+    fadgi = profiles.find("fadgi")
+    spec = check.load(fadgi.spec)
+    rows = [{"path": p, "kind": "image"} for p in (
+        "box1/coll_0001.tif", "box1/coll_0002_001.tif", "box1/coll_0002_002.tif",
+        "photographs/coll_0003.tif", "box1/coll_ph_0004.tif", "box1/coll_0005.tif",
+        "box1/coll_0006.tif")] + [{"path": "box1/tape_001.wav", "kind": "audio"}]  # fmt: skip
+    sheet = tmp_path / "sheet.csv"
+    csvio.write(sheet, [
+        {"File Name": "coll_0001.tif", "Genre": "", "Type": "text"},
+        {"File Name": "coll_0002", "Genre": "Books", "Type": "text"},  # genre is read first
+        {"File Name": "coll_0003.tif", "Genre": "", "Type": ""},
+        {"File Name": "coll_0006.tif", "Genre": "ephemera", "Type": "mixed material"},
+    ], ["File Name", "Genre", "Type"])  # fmt: skip
+    cfg = __import__("yaml").safe_load(fadgi.map.read_text())
+    got, warnings = materials.assign(rows, spec, sheet, cfg)
+    assert {p: (v["material"], v["source"]) for p, v in got.items()} == {
+        "box1/coll_0001.tif": ("documents", "sheet"),
+        "box1/coll_0002_001.tif": ("books", "sheet"),
+        "box1/coll_0002_002.tif": ("books", "sheet"),
+        "photographs/coll_0003.tif": ("photographs", "name"),
+        "box1/coll_ph_0004.tif": ("photographs", "name"),
+        "box1/coll_0005.tif": ("documents", "assumed"),
+        "box1/coll_0006.tif": ("documents", "assumed"),
+    }  # sound isn't given a material: its rules don't depend on one
+    assert got["box1/coll_0002_001.tif"]["detail"] == "row 3, Genre: Books"
+    assert got["box1/coll_0001.tif"]["label"] == "documents (unbound, general collections)"
+    (w,) = warnings
+    assert w["path"] == "box1/coll_0006.tif" and w["severity"] == "warning"
+    assert w["found"] == "Genre: ephemera; Type: mixed material"
+    assert "checked as documents" in w["why"] and "(assumed)" in w["why"]
+    assert [(s["material"], s["source"], s["files"]) for s in materials.summary(got)] == [
+        ("books", "sheet", 2), ("documents", "sheet", 1), ("documents", "assumed", 2),
+        ("photographs", "name", 2)]  # fmt: skip
+    # Without a sheet, the names and the default still work
+    got, _ = materials.assign(rows, spec)
+    assert got["box1/coll_0002_001.tif"]["source"] == "assumed"
+    assert got["box1/coll_ph_0004.tif"]["source"] == "name"
+    # A spec without materials gives none: its rules apply to every file
+    assert materials.assign(rows, check.load(profiles.find("meap").spec)) == ({}, [])
+
+
+def test_checking_writes_each_files_material(delivery, tmp_path):
+    from backlog_kit import check, csvio
+
+    out = tmp_path / "results"
+    inventory.run(delivery, out / "inventory.csv", **quiet)
+    fadgi = profiles.find("fadgi")
+    check.run(out / "inventory.csv", fadgi.spec, out / "issues.csv", **quiet)
+    mats = csvio.read(out / "materials.csv")
+    images = [r for r in csvio.read(out / "inventory.csv") if r["kind"] == "image"]
+    assert {r["path"] for r in mats} == {r["path"] for r in images}
+    assert {r["source"] for r in mats} <= {"name", "assumed"}
+    issues = csvio.read(out / "issues.csv")
+    assert all(i["material"] for i in issues if i["kind"] in ("image", "documents", "photographs"))

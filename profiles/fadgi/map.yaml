@@ -14,6 +14,10 @@ sequence:
   leading_zero: true
   strict: false
 
+# What each object is a picture of, for the profile's material rules: the first of these
+# columns with a value the profile knows. Genre says more than Type, so it's read first.
+material: [Genre, Type]
+
 object_id: File Name
 local_id: Identifier
 
@@ -24,6 +28,7 @@ mods:
   - {column: Description, element: abstract}
   - {column: Subject, element: subject/topic, split: "|"}
   - {column: Type, element: typeOfResource, lower: true}
+  - {column: Genre, element: genre, split: "|"}
   - {column: Extent, element: physicalDescription/extent}
   - {column: Identifier, element: identifier, attributes: {type: local}}
   - {column: Rights, element: accessCondition, attributes: {type: use and reproduction}}

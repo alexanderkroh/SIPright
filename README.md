@@ -54,10 +54,11 @@ approve a fix. See [docs/app.md](docs/app.md), [docs/fix.md](docs/fix.md),
 
 The rules a batch is checked against are a **profile**: a folder with the spec (what the files
 should be), the column map (which column of the sheet says what) and a note of what the
-policy is and its version. backlog-kit comes with three: one written from the Modern
-Endangered Archives Program's guides, and two from FADGI's Technical Guidelines (three stars,
-for books and documents, and for prints and photographs). Duplicate one to make your own, or
-write one for your own policy.
+policy is and its version. backlog-kit comes with two: one written from the Modern
+Endangered Archives Program's guides, and one from FADGI's Technical Guidelines at three
+stars, which checks each image against the rules for what was scanned (a book page, a
+print, a negative), worked out from the metadata sheet or the file's name. Duplicate one to
+make your own, or write one for your own policy.
 
 The first check pins the profile to the batch: a copy goes beside the results, and every
 later step uses it. Edit the profile and the batch keeps the rules it started with, until

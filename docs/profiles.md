@@ -20,21 +20,54 @@ In the app, choose the profile under **Policy profile** before the first check.
 | Profile | For | Written from |
 | --- | --- | --- |
 | MEAP digitization (example) | Batches for the Modern Endangered Archives Program: MEAP's naming, one folder level, 400–600 dpi 8-bit sRGB TIFFs, BWF audio, uncompressed or FFV1 video with an .mp4 access copy, and MEAP's metadata template | MEAP's guides for grantees and Merritt's guidelines |
-| FADGI 3-star: books and documents | Bound volumes, unbound documents and oversize items from general collections: 300 ppi, 8 or 16-bit, greyscale or colour, TIFF or JPEG 2000 | FADGI's Technical Guidelines (3rd edition, 2023), sections 3.2 and 3.6 and chapter 9 |
-| FADGI 3-star: prints and photographs | Photographic prints: 400 ppi, 8 or 16-bit colour in Adobe RGB, ProPhoto or eciRGB v2 (not sRGB) | FADGI's Technical Guidelines, section 3.8 |
+| FADGI 3-star | Any collection, at FADGI's three stars: each image checked against its own material's rules (below), one set of rules for sound and video, FADGI's file naming, and a plain metadata sheet | FADGI's Technical Guidelines (3rd edition, 2023), chapters 3 and 9; NARA's audio master; the Library of Congress's preferred video formats |
 
-The two FADGI profiles share their naming rules (lowercase, a three-letter extension, 32
-characters at most), sound (NARA's 96 kHz/24-bit Broadcast WAV master) and video (the
-Library of Congress's preferred FFV1 in Matroska, or uncompressed QuickTime), and a column
-map for a plain metadata sheet, since FADGI sets no template. They check what can be read
-from the files; FADGI's measured image quality (colour accuracy, sharpness, noise) needs
-imaging software and a target. For another material or star level, duplicate one and change
-its image rules from FADGI's tables.
+### FADGI 3-star, by material
+
+FADGI sets image rules by what was scanned, so the profile first works out each image's
+material (see [check](check.md), `materials`):
+
+1. **The metadata sheet.** The Genre column, then Type: MODS's types of resource (`text`,
+   `still image`, `cartographic`) and common genre terms (`books`, `manuscripts`,
+   `newspapers`, `negatives`...). `text` alone means unbound documents, the stricter rules;
+   say `books` in Genre for bound volumes.
+2. **The file's name or folder.** A `photographs/`, `negatives/`, `maps/` or `newspapers/`
+   folder, or `_ph_` in the name.
+3. **Otherwise documents,** shown as assumed so it can be put right.
+
+The results say how many images were judged each way, and each file's details say which
+rules it was held to and why.
+
+| Material | FADGI section | ppi | Bits | Colour | Colour spaces |
+| --- | --- | --- | --- | --- | --- |
+| Books, general collections | 3.2 | 300 | 8 or 16 | grey or colour | Gray Gamma 2.2, sRGB, Adobe RGB, ProPhoto, eciRGB v2 |
+| Rare and special books | 3.1 | 300 | 8 or 16 | colour | Adobe RGB, ProPhoto, eciRGB v2 |
+| Documents (unbound), general | 3.4 | 300 | 8 or 16 | colour | Adobe RGB, sRGB, ProPhoto, eciRGB v2 |
+| Manuscripts and rare documents | 3.3 | 300 | 8 or 16 | colour | Adobe RGB, ProPhoto, eciRGB v2 |
+| Maps, posters, oversize | 3.6 | 300 | 8 or 16 | grey or colour | Gray Gamma 2.2, sRGB, Adobe RGB, ProPhoto, eciRGB v2 |
+| Newspapers | 3.7 | 300 | 8 | grey or colour | Gray Gamma 2.2, sRGB |
+| Prints and photographs | 3.8 | 400 | 8 or 16 (16 recommended) | colour | Adobe RGB, ProPhoto, eciRGB v2 |
+| Negatives and transparencies | 3.9–3.11 | 1500; 3000 under 4x5 (a warning, since the file doesn't say the original's size) | 16 | grey or colour | Gray Gamma 2.2, Adobe RGB, ProPhoto, eciRGB v2 |
+
+Each ppi has FADGI's 2% tolerance (294 for 300). For every material: TIFF (uncompressed, LZW
+or ZIP) or JPEG 2000, and the resolution must be in the file. PDF/A, which FADGI allows for
+some materials, isn't accepted, since its pages' resolution can't be read.
+
+**Sound and video** are the same whatever the material: Broadcast WAV, uncompressed, 96 kHz,
+24-bit (NARA's preservation master, which follows FADGI's embedding guidelines); FFV1 in
+Matroska, or uncompressed QuickTime (the Library of Congress's preferred formats), with
+10-bit 4:2:2 and 48 kHz 24-bit sound recommended. No access copy is required, unlike MEAP.
+
+**Names** follow FADGI's chapter 9: lowercase, letters, numbers, `_` and `-`, a three-letter
+extension, 32 characters at most.
+
+What it can't check: FADGI's measured image quality (colour accuracy, sharpness, noise,
+from a target imaged with the work), what the Broadcast WAV's description fields say, the
+FFV1 version, and whether a JPEG 2000 is lossless.
 
 The same files can pass one policy and fail another. Pyramid TIFFs, 16-bit images and
-folders two levels deep are errors under MEAP and fine under FADGI. An sRGB photograph passes
-MEAP and fails FADGI's photographs profile, and a 48 kHz WAV is a MEAP warning but a FADGI
-error.
+folders two levels deep are errors under MEAP and fine under FADGI. An 8-bit sRGB print
+passes MEAP and fails FADGI, and a 48 kHz WAV is a MEAP warning but a FADGI error.
 
 None of these is an official file of MEAP or FADGI, and both update their guidance: check
 a profile against the current version before relying on it.

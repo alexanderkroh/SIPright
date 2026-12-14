@@ -162,7 +162,10 @@
                   border-radius: 4px; background: #fafbfb; }
   .profile-about:empty { display: none; }
   .rules { margin-top: 1rem; }
-  .rules .warn-text { color: var(--warn); }
+  .rules .warn-text, .material.warn-text { color: var(--warn); }
+  .material { margin: 0 0 0.5rem; }
+  .materials ul { margin: 0.25rem 0 0.5rem; padding-left: 1.2rem; }
+  .materials .mat { font-weight: 600; }
   dialog .dlg-body { padding: 0.9rem 1.1rem; display: grid; gap: 0.2rem; }
   dialog textarea { min-height: 4.5rem; resize: vertical; }
   .pkg { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
@@ -570,6 +573,23 @@ function render() {
      history: historyPanel, package: packagePanel })[state.tab](panel, r);
 }
 
+// How many image files were judged as each material, and how: the sheet, their names, assumed
+function materialsLine(list) {
+  const how = { sheet: "from the sheet", name: "from names or folders", assumed: "assumed" };
+  const byLabel = new Map();
+  for (const m of list) {
+    if (!byLabel.has(m.label)) byLabel.set(m.label, []);
+    byLabel.get(m.label).push(m);
+  }
+  const items = [...byLabel].map(([label, ms]) => h("li", {}, h("span", { class: "mat" }, label), ": ",
+    ...ms.flatMap((m, i) => [i ? ", " : "", h("span", { class: m.source === "assumed" ? "warn-text" : "" },
+      `${fmt(m.files)} ${how[m.source]}`)])));
+  const assumed = list.some((m) => m.source === "assumed");
+  return h("div", { class: "materials" }, h("p", {}, h("b", {}, "Images checked as:")),
+    h("ul", {}, items),
+    assumed ? h("p", { class: "muted" }, "Assumed means nothing in the sheet or the file's name said what it is. Say so in the object's row of the sheet (the column map names the column), or put the files in a folder named for the material.") : "");
+}
+
 function rulesSection(r) {
   const pr = r.profile, box = h("section", { class: "base rules" });
   if (!pr) {
@@ -579,6 +599,7 @@ function rulesSection(r) {
   box.append(h("p", {}, h("b", {}, "Held to: "), `${pr.name}, version ${pr.version}`,
     h("span", { class: "muted" }, `, pinned ${when(pr.pinned_at)} by ${pr.pinned_by}`,
       pr.replaces ? `, replacing ${pr.replaces}: ${pr.reason}` : "", ".")));
+  if ((r.materials || []).length) box.append(materialsLine(r.materials));
   const latest = pr.latest, chosen = r.chosen;
   let offer = null;  // the profile to offer switching to, and why
   if (pr.state === "changed" && latest) {
@@ -619,8 +640,14 @@ function fileDetail(path, r) {
   const show = ["kind", "format_name", "extension", "size", "dpi", "bit_depth", "color_mode",
     "icc_profile", "compression", "images_in_file", "duration", "video_codec", "pixel_format",
     "audio_codec", "sample_rate", "bit_rate", "bwf", "sha256"];
-  return h("dl", { class: "props" }, show.filter((k) => d[k]).map((k) =>
+  const props = h("dl", { class: "props" }, show.filter((k) => d[k]).map((k) =>
     h("div", {}, h("dt", {}, k.replace(/_/g, " ")), h("dd", {}, d[k]))));
+  if (!d.material) return props;
+  // Which rules the file was held to, and why: the sheet said, its name said, or assumed
+  const why = { sheet: `the metadata sheet says so (${d.detail})`,
+    name: `${d.detail}`, assumed: "nothing says otherwise; the profile's default" }[d.source];
+  return h("div", {}, h("p", { class: d.source === "assumed" ? "material warn-text" : "material" },
+    h("b", {}, "Checked as "), `${d.label}: ${why}.`), props);
 }
 
 function problems(panel, r) {
