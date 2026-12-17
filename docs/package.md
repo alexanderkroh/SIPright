@@ -49,7 +49,47 @@ the way is caught there. With zips, Merritt can only check the zip as a whole. T
 have to be served one by one at `--base-url`. They're hard links to the originals where
 possible, so they take no more space; across drives they're copied, and the log says how many.
 
-**Also written:** `packages.csv`, every row, packaged or not, with its checksum, the problem
+## For Archivematica
+
+`--as archivematica` makes each object an Archivematica **standard transfer**, a folder you
+can start as it is, with nothing to edit first:
+
+```
+packages/IDENTIFIER/
+  IDENTIFIER/<the object's files>          -> objects/IDENTIFIER/ in the AIP
+  metadata/
+    metadata.csv                           Dublin Core, for the folder objects/IDENTIFIER
+    checksum.sha256                        every file, checked as the transfer starts
+    premis.xml                             what was done to the files (only if anything was)
+    submissionDocumentation/mets.xml, mods.xml
+```
+
+- **`metadata.csv`**: the row's MODS as Dublin Core, after the Library of Congress's MODS to
+  Dublin Core mapping: titles to `dc.title`; names to `dc.creator` (no role, or author or
+  creator) or `dc.contributor`; the key date to `dc.date`; subjects to `dc.subject`, places
+  and periods to `dc.coverage`; genre and resource type to `dc.type`; extent and form to
+  `dc.format`; descriptions and notes to `dc.description`; rights to `dc.rights` (with their
+  labels); the holding institution and shelf location to `dc.source`; the collection to
+  `dc.relation`. The identifier comes first. Archivematica puts it in the AIP's METS as the
+  folder's descriptive metadata. The full MODS goes in as submission documentation, so
+  nothing is lost in the crosswalk.
+- **`checksum.sha256`**: Archivematica's "Verify metadata directory checksums" step checks
+  every file against it, so a file damaged between SIPright and Archivematica stops the
+  transfer there. It lists exactly the object's files, as that step requires.
+- **`premis.xml`**: the [history](fix.md) of the object's files (renames, rewraps, rescans
+  people described) as PREMIS 3 events, which Archivematica's "Load PREMIS events from
+  metadata/premis.xml" step adds to each file's own history in the AIP, beside its own
+  events. That step imports nothing unless everything in the file holds together, so each
+  event links only to files in the transfer (a file's earlier name stays in the event's
+  detail), and every event has an agent: the program and the person who approved it, or,
+  for an event neither was recorded for, SIPright as its recorder. The policy profile's
+  pinning concerns the batch, not a file, so it isn't imported; it's in the METS.
+
+Start the transfers as **Standard** transfers. Files are hard links to the originals where
+possible, as with manifests. One transfer per object makes one AIP per object, the same unit
+as Merritt's; to run many, Archivematica's automation-tools starts each folder in turn.
+
+, every row, packaged or not, with its checksum, the problem
 if it wasn't packaged, and a note if it's large.
 
 ## Merritt's limits, enforced
