@@ -23,7 +23,7 @@ without asking twice.
 | `fix` | Fixes for what `check` found: renames, clutter and copies set aside, misfiled files moved, FFV1 rewrapped into `.mkv`, each verified; what needs a tool, with the command; and what only a person should do. Every change recorded as a PREMIS event | `fixes.csv`, `history.csv` |
 | `baseline` | The state a batch started from, and every change since: changed, renamed, removed or added, each matched to the history (made by the app, described by a person, or not yet recorded); a full re-read catches silent corruption | `baseline.csv`, `changes.csv` |
 | `profile` | A policy, bundled: the spec, the column map and what the policy is, chosen once per batch and pinned to it, so a batch is always held to the rules it started with; changing them is deliberate and recorded | `profile/` |
-| `package` | Objects for the Merritt repository: each with its files, METS (identifier, MIME types, checksums, order), MODS from the spreadsheet and Merritt's `mrt-erc.txt`, as zips or as object manifests Merritt checks file by file, plus batch manifests within Merritt's limits | `packages/` |
+| `package` | Objects for the Merritt repository: each with its files, METS (identifier, MIME types, checksums, order), MODS from the spreadsheet and Merritt's `mrt-erc.txt`, as zips or as object manifests Merritt checks file by file, plus batch manifests within Merritt's limits. Or, with `--as archivematica`, each object as an Archivematica standard transfer: Dublin Core, a checksum file it verifies, and the history as PREMIS events it imports | `packages/` |
 | `app` | All of the steps from a page in your browser, running on your own computer | the same files |
 
 ## Install
@@ -147,6 +147,17 @@ Merritt's 5 MB limit. `packages.csv` reports every row, including the ones that 
 packaged and why: no identifier, a file that isn't there, fewer files than the sheet's file
 count says, or an identifier used twice. See [docs/package.md](docs/package.md).
 
+For Archivematica, `--as archivematica` makes each object a standard transfer, ready to start
+as it is: its files, `metadata/metadata.csv` (the MODS as Dublin Core), a `checksum.sha256`
+Archivematica checks every file against, and the batch's history as PREMIS events
+(`premis.xml`) that Archivematica adds to each file's own history in the AIP:
+
+```sh
+sipright package "/Volumes/Projects/Batch 07" --metadata "Batch 07 metadata.xlsx" \
+    --map profiles/meap/map.yaml --inventory batch07/inventory.csv \
+    --as archivematica -o batch07/transfers
+```
+
 Which column goes where is set in a map ([profiles/meap/map.yaml](profiles/meap/map.yaml)),
 so a different metadata template needs a different map, not different code. Column names are
 found whatever their case or spacing, and the header row is found even under a row of
@@ -193,5 +204,13 @@ Handbook and the Metadata Template) and the Merritt repository's guidelines for 
 objects. It is not an official file of either, and both programs update their guidance:
 check it against the current versions before relying on it. Each file says which
 documents it follows, and notes what it can't check.
+
+## Credits
+
+Conceived and directed by Alex Kroh; implemented in collaboration with Claude, the AI model
+by Anthropic. Alex sets SIPright's purpose and audience, tests it and decides what goes in,
+drawing on his work in audiovisual digitization and preservation. Claude writes most of the
+code, tests and documentation. [docs/provenance.md](docs/provenance.md) records where each design
+decision came from.
 
 MIT licensed.

@@ -14,6 +14,10 @@ a new version, not a second object). Then, as asked:
 - manifests (--as manifests): a folder per object and an object manifest listing every file
   with its SHA-256, so Merritt checks each file's checksum as it ingests it; and a batch
   manifest of the object manifests. The files must then be served one by one, not zipped.
+- archivematica (--as archivematica): a folder per object that is an Archivematica standard
+  transfer: the files, Dublin Core in metadata/metadata.csv, a checksum file Archivematica
+  verifies on the way in, the history as PREMIS events it imports, and SIPright's METS and
+  MODS as submission documentation (see archivematica.py).
 
 Columns are mapped by a small YAML file (profiles/meap/map.yaml), so a different template
 needs a different map, not different code. A row can name its files exactly, or by object
@@ -329,8 +333,9 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
     """hold: what's on hold (resolve.hold): an object any of whose files, or the object
     itself, has an open issue isn't packaged; the others are. override: a reason to package
     the objects on hold anyway; they're listed in the result."""
-    if form not in ("zips", "manifests"):
-        raise ValueError(f"packages are zips or manifests, not {form!r}")
+    if form not in ("zips", "manifests", "archivematica"):
+        raise ValueError(f"packages are zips, manifests or archivematica, not {form!r}")
+    merritt = form != "archivematica"
     root, out = Path(root).resolve(), Path(out)
     if history is None and inventory:  # fix keeps its history beside the inventory
         history = Path(inventory).parent / "history.csv"
@@ -351,13 +356,13 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         sequence=seq_cfg.get("pattern", DEFAULT_SEQUENCE),
         companions=cfg.get("companions"),
     )
-    if not base_url:
+    if not base_url and merritt:
         base_url = "https://example.org/packages/"
         log(
             "No --base-url: the manifests use https://example.org/packages/; put the "
             "packages where the repository can fetch them and run again with their address."
         )
-    base_url = base_url.rstrip("/") + "/"
+    base_url = (base_url or "").rstrip("/") + "/"
     out.mkdir(parents=True, exist_ok=True)
     report, manifest = [], []
     m = cfg.get("manifest") or {}
@@ -441,7 +446,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         if len({f["name"].lower() for f in files}) != len(files):
             problem = "two files share a name"
         clash = next((f["name"] for f in files if f["name"].lower() in RESERVED), None)
-        if clash and not problem:
+        if clash and not problem and merritt:
             problem = f"{clash} is a name package writes itself; rename the file"
         identifier = oid or local
         if identifier and not problem:
@@ -476,6 +481,42 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
             if content > OBJECT_ADVICE
             else ""
         )
+        if form == "archivematica":
+            from sipright import archivematica as am
+
+            transfer = out / folder
+            if transfer.exists():
+                shutil.rmtree(transfer)
+            (transfer / folder).mkdir(parents=True)
+            for f in files:  # in a folder of the object's own: objects/IDENTIFIER/ in the AIP
+                copied += _place(f["path"], transfer / folder / f["name"])
+            meta = transfer / "metadata"
+            (meta / "submissionDocumentation").mkdir(parents=True)
+            (meta / "metadata.csv").write_bytes(
+                am.metadata_csv(folder, am.dublin_core(identifier, mods_el))
+            )
+            (meta / "checksum.sha256").write_bytes(am.checksums(folder, files))
+            history_xml = am.premis(
+                folder, files, {f["rel"]: events_for(f["rel"], events) for f in files}
+            )
+            if history_xml:
+                (meta / "premis.xml").write_bytes(history_xml)
+            for name in ("mets.xml", "mods.xml"):
+                (meta / "submissionDocumentation" / name).write_bytes(extras[name])
+            report.append(
+                {
+                    **rec,
+                    "package": f"{folder}/",
+                    "files": len(files),
+                    "size": content,
+                    "checksum": f"sha-256:{_hash(meta / 'checksum.sha256', 'sha256')}",
+                    "note": note.replace("Merritt recommends objects under 30 GB", "large")
+                    if note
+                    else "",
+                }
+            )
+            log(f"made  {folder}/: {len(files)} file{'s' if len(files) != 1 else ''}")
+            continue
         if form == "zips":
             target = out / f"{folder}.zip"
             extras["checksums.sha256"] = "".join(
@@ -557,7 +598,11 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         if note:
             log(f"note  {identifier}: {note}")
         log(f"made  {target.name}: {len(files)} file{'s' if len(files) != 1 else ''}")
-    batches = write_batches(out, BATCH_PROFILE if form == "zips" else MANIFESTS_PROFILE, manifest)
+    batches = (
+        write_batches(out, BATCH_PROFILE if form == "zips" else MANIFESTS_PROFILE, manifest)
+        if merritt
+        else []
+    )
     if inventory:  # the batch against its baseline, if it has one: the evidence goes with it
         from sipright import baseline
 
