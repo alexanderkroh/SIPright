@@ -126,7 +126,7 @@ kinds:
 ```
 
 `ask` is the plain-language sentence a producer request uses for the rule. Without one, the
-request says what was expected (*Send new files: dpi should be 400 to 600 dpi.*).
+request says what was expected (*Please send new files: dpi should be 400 to 600 dpi.*).
 
 ## Where these decisions came from
 

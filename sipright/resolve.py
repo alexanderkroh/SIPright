@@ -52,9 +52,9 @@ DEFAULTS = {  # named rules, and what resolves them, unless a fix or the spec sa
 }
 FIX_RULE = {"rename": "file name", "move": "object folder", "rewrap": "video_codec"}
 ASK = {
-    "unreadable": "Send these files again: they can't be opened.",
-    "preservation copy": "Send the preservation file for each of these access copies.",
-    "access copy": "Send an access copy (.mp4) of each of these preservation files.",
+    "unreadable": "Please send these files again: they can't be opened.",
+    "preservation copy": "Please send the preservation file for each of these access copies.",
+    "access copy": "Please send an access copy (.mp4) of each of these preservation files.",
 }
 
 
@@ -252,7 +252,7 @@ def _describe(fix: dict) -> str:
 def _ask(row: dict) -> str:
     what = row["rule"].replace("_", " ")
     want = row["expected"] or "as the standard requires"
-    return f"Send new files: {what} should be {want}."
+    return f"Please send new files: {what} should be {want}."
 
 
 def _apply_decisions(rows: list[dict], log: list[dict]) -> None:
@@ -273,7 +273,7 @@ def _apply_decisions(rows: list[dict], log: list[dict]) -> None:
             if d["action"] == "resolution" and d.get("resolution") in RESOLUTIONS:
                 r["resolution"] = d["resolution"]
                 r["status"] = "open"
-                if d["resolution"] == "producer" and not r["recommended"].startswith("Send"):
+                if d["resolution"] == "producer" and not r["recommended"].startswith("Please send"):
                     r["recommended"] = _ask(r)
             elif d["action"] == "request sent" and r["status"] == "open":
                 r["status"] = "requested"
@@ -435,35 +435,50 @@ def request(folder, out=None, sent=False, remind_on=None, by="", spec_path=None,
     grouped: dict[str, list[dict]] = {}
     for r in rows:
         grouped.setdefault(r["issue"], []).append(r)
-    lines = [f"# Requests to the content producer{': ' + name if name else ''}", ""]
-    if contact:
-        lines += [f"To: {contact}", ""]
     rec = submission.read(folder)
-    if rec.get("origin"):
-        lines += [f"Submission: {rec['origin']}", ""]
+    who = re.sub(r"\s*<[^>]*>|\S+@\S+", "", contact).strip(" ,") or name
+    what = PurePosixPath(rec.get("folder") or str(folder)).name
     n_files = sum(len(v) for v in grouped.values())
-    lines += [f"{n_files} file{'s' if n_files != 1 else ''} in this submission can't be "
-              "accepted as they are. Please send replacements as follows.", ""]  # fmt: skip
-    for i, (issue, files) in enumerate(grouped.items(), 1):
-        lines += [f"## {i}. {files[0]['recommended']}", ""]
-        if files[0]["why"]:
-            lines += [files[0]["why"], ""]
+    plural = "s" if n_files != 1 else ""
+    lines = [f"Dear {who}," if who else "Hello,", "",
+             f"Thank you for {what}. {n_files} file{plural} in it can't be accepted as "
+             f"{'they are' if plural else 'it is'}, because what's needed can only come from the "
+             f"originals. Please send {'replacements' if plural else 'a replacement'} as "
+             "follows.", ""]  # fmt: skip
+    for i, files in enumerate(grouped.values(), 1):
+        lines.append(f"{i}. {files[0]['recommended']}")
         for f in files:
-            found = f" (found: {f['found']})" if f["found"] else ""
-            lines.append(f"- {f['file']}{found}")
-        lines += ["", f"Reference: {issue}", ""]
+            got = f["found"] if f["found"] not in ("", "none", "(none)") else ""
+            lines.append(f"   {f['file']}" + (f" (received: {got})" if got else ""))
+        lines.append("")
+    lines += ["You don't need to resend anything else.", "", "With thanks,",
+              by or submission.reviewer(folder), "",
+              f"Our references: {', '.join(grouped)}", ""]  # fmt: skip
     out = Path(out) if out else folder / "request.md"
     out.write_text("\n".join(lines), encoding="utf-8")
     log(f"Drafted {out}: {len(grouped)} request{'s' if len(grouped) != 1 else ''}, "
         f"{n_files} file{'s' if n_files != 1 else ''}")  # fmt: skip
     if sent:
-        today = submission.now()[:10]
-        for issue, files in grouped.items():
-            submission.decide(folder, issue, "request sent", [f["file"] for f in files],
-                              "producer", "", by, detail=str(out.name))  # fmt: skip
+        mark_sent(folder, by, spec_path, out.name, log)
+    return out
+
+
+def mark_sent(folder, by="", spec_path=None, name="request.md", log=print) -> int:
+    """Record that the request for the open producer issues went: a request sent decision for
+    each, and the date in submission.json. Returns how many issues."""
+    folder = Path(folder)
+    rows = [r for r in gather(folder, spec_for(folder, spec_path))
+            if r["resolution"] == "producer" and r["status"] == "open"]  # fmt: skip
+    grouped: dict[str, list[str]] = {}
+    for r in rows:
+        grouped.setdefault(r["issue"], []).append(r["file"])
+    today = submission.now()[:10]
+    for issue, files in grouped.items():
+        submission.decide(folder, issue, "request sent", files, "producer", "", by, detail=name)
+    if grouped:
         submission.update(folder, requested_on=today, status="waiting on producer")
         log(f"Recorded as sent on {today}")
-    return out
+    return len(grouped)
 
 
 def _date(text: str) -> None:

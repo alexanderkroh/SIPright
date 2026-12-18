@@ -139,11 +139,10 @@ def test_deciding_one_file_of_an_issue(results):
 def test_the_request_to_the_producer(results, capsys):
     assert main(["request", str(results), "--remind-on", "2027-01-15"]) == 0
     text = (results / "request.md").read_text()
-    assert text.startswith("# Requests to the content producer: UCLA MEAP")
-    assert "To: meap@example.org" in text
+    assert text.startswith("Dear UCLA MEAP,")  # the contact is an address alone: the name
     assert "Please scan these again at 400 to 600 dpi" in text
-    assert "- Old Scans/meap1234_ph_0002.tif (found: " in text
-    assert "Reference: image-dpi" in text
+    assert "   Old Scans/meap1234_ph_0002.tif (received: " in text
+    assert "Our references: " in text and "image-dpi" in text
     assert submission.read(results)["remind_on"] == "2027-01-15"
     assert not submission.decisions(results)  # drafted, not sent
     assert main(["request", str(results), "--sent"]) == 0

@@ -328,6 +328,51 @@ def _first(row: dict, sheet: csvio.Sheet, names) -> str:
     return next((row[h].strip() for h in headers if h and (row.get(h) or "").strip()), "")
 
 
+def objects(root, metadata, map_path, hold=None) -> list[dict]:
+    """The digital objects the sheet describes: each one's identifier, title, files (paths in
+    the folder), and status: ready, on hold (with the open issues holding it), or a problem
+    that keeps it from being packaged at all."""
+    root = Path(root).resolve()
+    with open(map_path, encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh)
+    sheet = csvio.read_sheet(
+        metadata, expect=cfg["files"], header_row=cfg.get("header_row"), sheet=cfg.get("sheet")
+    )
+    files_col = sheet.require(cfg["files"])
+    oid_col, local_col = sheet.column(cfg.get("object_id")), sheet.column(cfg.get("local_id"))
+    seq_cfg = cfg.get("sequence") or {}
+    index = Index(
+        ((p.name, p) for p in walk(root)),
+        sequence=seq_cfg.get("pattern", DEFAULT_SEQUENCE),
+        companions=cfg.get("companions"),
+    )
+    found = []
+    for line, row in zip(sheet.lines, sheet.rows, strict=True):
+        names = split_names(row.get(files_col))
+        oid = (row.get(oid_col) or "").strip() if oid_col else ""
+        if oid_col == files_col:
+            oid = PurePosixPath(names[0]).stem if len(names) == 1 and "." in names[0] else oid
+        local = (row.get(local_col) or "").strip() if local_col else ""
+        paths, problem = [], ""
+        for name in names:
+            hit = index.resolve(name)
+            if not hit.files:
+                problem = problem or f"{name} isn't in the folder"
+            paths += [p.relative_to(root).as_posix() for p in hit.files + hit.companions]
+        if not names:
+            problem = "no files named"
+        ids = sorted(
+            {i for n in names for i in (hold or {}).get("names", {}).get(n, [])}
+            | {i for p in paths for i in (hold or {}).get("paths", {}).get(p, [])}
+        )
+        status = "on hold" if ids else "problem" if problem else "ready"
+        found.append({"object_id": oid or local or f"row {line}", "row": line,
+                      "title": _first(row, sheet, (cfg.get("manifest") or {}).get("title")),
+                      "files": paths, "status": status, "issues": ids,
+                      "problem": problem})  # fmt: skip
+    return found
+
+
 def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         form="zips", history=None, hold=None, override="") -> dict:  # fmt: skip
     """hold: what's on hold (resolve.hold): an object any of whose files, or the object

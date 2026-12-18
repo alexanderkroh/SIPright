@@ -5,6 +5,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 
 import pytest
 
@@ -109,6 +110,9 @@ def test_check_then_package_through_the_page(app, delivery, tmp_path, needs_ffmp
                                                   "spec": d["spec"]})[1])  # fmt: skip
     assert job["status"] == "done" and any("hashes reused" in x for x in job["log"])
     assert not job["result"]["matched"]
+    job = wait(app, call(app, "/api/run/check", {"folder": str(delivery), "out": str(out),
+                                                  "spec": d["spec"], "sheet": str(sheet),
+                                                  "map_path": d["map"]})[1])  # fmt: skip
 
     job = wait(app, call(app, "/api/run/package", {
         "folder": str(delivery), "out": str(out), "sheet": str(sheet), "map_path": d["map"],
@@ -116,7 +120,22 @@ def test_check_then_package_through_the_page(app, delivery, tmp_path, needs_ffmp
     })[1])  # fmt: skip
     assert job["status"] == "done", job["error"]
     p = job["result"]
+    # Objects with open issues are held: a duplicate's original, and two books' folders (the
+    # book with a missing page, and the photo with no file, can't be packaged anyway)
+    assert p["made"] == 2 and p["held"] == 3 and p["problems"] == 5
+    objects = {x["object_id"]: x for x in p["guided"]["objects"]}
+    assert {k for k, x in objects.items() if x["status"] == "ready"} == {
+        "meap1234_tasc_001_a", "meap1234_reel_001"}  # fmt: skip
+    assert objects["meap1234_ph_0001"]["issues"] == ["duplicate-1"]
+    # An override, with its reason, packages them anyway, and is recorded
+    job = wait(app, call(app, "/api/run/package", {
+        "folder": str(delivery), "out": str(out), "sheet": str(sheet), "map_path": d["map"],
+        "form": "manifests", "base_url": "https://files.example.org/b/",
+        "override": "wanted for the exhibition",
+    })[1])  # fmt: skip
+    p = job["result"]
     assert p["made"] == 5 and p["problems"] == 2
+    assert any(x["action"] == "override" for x in p["guided"]["decisions"])
     assert (out / "manifests" / "meap1234_ph_0001.checkm").is_file()
 
 
@@ -274,3 +293,67 @@ def test_showing_your_profiles_folder(app, monkeypatch, own_profiles):
     assert status == 200 and d["path"] == str(own_profiles) and own_profiles.is_dir()
     assert shown == [str(own_profiles)]  # made if it wasn't there, then opened
     assert call(app, "/api/defaults")[1]["profiles_dir"] == str(own_profiles)
+
+
+def test_a_submission_through_the_guided_view(app, delivery, tmp_path, monkeypatch, needs_ffmpeg):
+    from conftest import make_sheet
+
+    monkeypatch.setattr(appmod, "home_dir", lambda: tmp_path / "sipright")
+    sheet = make_sheet(tmp_path / "metadata.xlsx")
+    assert call(app, "/api/producers")[1]["producers"] == []
+    status, p = call(app, "/api/producers", {"id": "coast", "name": "Coast Archive",
+                                             "contact": "Mireille D. <m@example.org>"})  # fmt: skip
+    assert status == 200 and p["id"] == "coast"
+    assert call(app, "/api/producers", {"id": "coast", "name": "Again"})[0] == 400  # never reused
+    out = tmp_path / "sipright" / "Batch 07"
+    body = {"folder": str(delivery), "out": str(out), "profile": "meap", "sheet": str(sheet),
+            "producer": "coast", "reviewer": "Alex", "origin": "drive 7"}  # fmt: skip
+    job = wait(app, call(app, "/api/run/check", {**body, "producer": "nobody"})[1])
+    assert job["status"] == "failed" and "isn't in the producers list" in job["error"]
+    job = wait(app, call(app, "/api/run/check", body)[1])
+    assert job["status"] == "done", job["error"]
+    v = job["result"]["guided"]
+    assert v["producer"]["name"] == "Coast Archive" and v["reviewer"] == "Alex"
+    assert v["record"]["origin"] == "drive 7" and v["standard"].startswith("MEAP")
+    res = {i["issue"]: i for i in v["issues"]}
+    assert res["image-dpi"]["resolution"] == "producer" and res["duplicate-1"]["open"]
+    assert v["fix_ids"]  # the safe fixes, ready to apply
+    assert {o["object_id"]: o["status"] for o in v["objects"]}["meap1234_tasc_001_a"] == "ready"
+
+    subs = call(app, "/api/submissions")[1]["submissions"]
+    assert [(s["name"], s["producer"], s["status"]) for s in subs] == [
+        ("Batch 07", "Coast Archive", "issues open")]  # fmt: skip
+    assert call(app, f"/api/guided?out={quote(str(out))}")[1]["out"] == str(out)
+
+    status, v = call(app, "/api/decide", {"out": str(out), "issue": "duplicate-1",
+                                          "action": "recommended"})  # fmt: skip
+    assert status == 200
+    assert not {i["issue"]: i for i in v["issues"]}["duplicate-1"]["open"]
+    assert v["decisions"][-1]["by"] == "Alex"
+    status, err = call(app, "/api/decide", {"out": str(out), "issue": "image-dpi",
+                                            "action": "accept"})  # fmt: skip
+    assert status == 400 and "needs --reason" in err
+
+    v = call(app, "/api/request", {"out": str(out), "action": "draft"})[1]
+    assert v["request"].startswith("Dear Mireille D.,") and "\nAlex\n" in v["request"]
+    edited = v["request"].replace("With thanks,", "Many thanks,")
+    v = call(app, "/api/request", {"out": str(out), "action": "sent", "text": edited})[1]
+    assert "Many thanks," in (out / "request.md").read_text()
+    assert v["record"]["status"] == "waiting on producer"
+    assert any(i["requested"] for i in v["issues"])
+    v = call(app, "/api/request", {"out": str(out), "action": "remind", "remind_on": "2027-01-15"})[
+        1
+    ]
+    assert v["record"]["remind_on"] == "2027-01-15"
+    assert (
+        call(app, "/api/request", {"out": str(out), "action": "remind", "remind_on": "soon"})[0]
+        == 400
+    )
+
+    job = wait(app, call(app, "/api/run/apply", {"folder": str(delivery), "out": str(out),
+                                                 "spec": "", "ids": v["fix_ids"],
+                                                 "sheet": str(sheet)})[1])  # fmt: skip
+    assert job["status"] == "done", job["error"]
+    after = job["result"]["check"]["guided"]
+    assert not any(i["resolution"] == "fix" and i["open"] for i in after["issues"])
+    assert all(e["approved_by"] == "Alex" for e in after["history"] if e["type"] != "fixity check")
