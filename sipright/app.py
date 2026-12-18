@@ -112,6 +112,10 @@ def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
     if producer:
         producers.get(producer)  # an unknown or retired ID is refused before any work
     out_dir.mkdir(parents=True, exist_ok=True)
+    earlier = submission.read(out_dir).get("folder")
+    if earlier and Path(earlier) != root.resolve():  # one results folder, one submission
+        raise ValueError(f"{out_dir} already holds the results for {earlier}. Choose another "
+                         "folder to save these results in.")  # fmt: skip
     who = reviewer or submission.read(out_dir).get("reviewer") or None  # named in the history
     if chosen is not None and profiles.pinned(out_dir)[0] is None:
         job.log("Pinning the profile to this batch:", chosen.label())
@@ -265,13 +269,58 @@ def guided(out_dir) -> dict:
             who = {"id": rec["producer"], "name": rec["producer"]}
     pinned = profiles.status(out_dir)
     req = out_dir / "request.md"
+    # Packaged objects, as recorded at each packaging; and objects' statuses with it.
+    done = rec.get("packaged") or {}
+    for o in objs:
+        o["packaged"] = done.get(o["object_id"])
+    # Advice: warnings, which hold nothing, grouped by rule.
+    found_rows = csvio.read(out_dir / "issues.csv") if (out_dir / "issues.csv").is_file() else []
+    advice: dict[tuple, dict] = {}
+    for r in found_rows:
+        if r.get("severity") == "warning":
+            a = advice.setdefault((r["rule"], r.get("why", "")), {"rule": r["rule"],
+                                  "why": r.get("why", ""), "expected": r.get("expected", ""),
+                                  "files": []})  # fmt: skip
+            a["files"].append({"file": r["path"], "found": r.get("found", "")})
+    # What was read from each file an issue or advice names, for a closer look.
+    named = {r["file"] for r in rows} | {f["file"] for a in advice.values() for f in a["files"]}
+    keep = ("kind", "format_name", "puid", "extension", "size", "dpi", "bit_depth",
+            "color_mode", "icc_profile", "compression", "images_in_file", "duration",
+            "video_codec", "pixel_format", "audio_codec", "sample_rate", "bit_rate", "bwf",
+            "sha256")  # fmt: skip
+    details = {r["path"]: {k: r[k] for k in keep if r.get(k)} for r in inv if r["path"] in named}
+    # Integrity: the submission against its baseline.
+    state = None
+    if inv:
+        state = baseline.reconcile(out_dir, out_dir / "inventory.csv", out_dir / "history.csv",
+                                   found_rows)  # fmt: skip
+    integrity = None
+    if state is not None:
+        integrity = {"meta": state["meta"], "counts": state["counts"], "total": state["total"],
+                     "unrecorded": [c for c in state["changes"] if c["status"] == "unrecorded"],
+                     "overwritten": sum(1 for c in state["changes"] if c["kind"] == "overwritten"
+                                        and c["status"] == "unrecorded")}  # fmt: skip
+    # Fixes that need a tool that isn't installed: what to install, and the command.
+    have = fixes.tools()
+    proposed = csvio.read(out_dir / "fixes.csv") if (out_dir / "fixes.csv").is_file() else []
+    missing = [
+        {"file": f["path"], "tool": f.get("tool", ""), "command": f.get("command", ""),
+         "why": f.get("why", "")}
+        for f in proposed
+        if f["status"] == "needs a tool" and not have.get(f.get("tool") or "")
+    ]  # fmt: skip
     return {
         "out": str(out_dir),
         "record": rec,
         "producer": who,
         "standard": f"{pinned['name']}, version {pinned['version']}" if pinned else "",
+        "profile": pinned,
         "issues": issues,
         "fix_ids": fix_ids,
+        "needs_tool": missing,
+        "advice": list(advice.values()),
+        "details": details,
+        "integrity": integrity,
         "objects": objs,
         "files": len(inv),
         "files_ok": sum(1 for r in inv if r["path"] not in open_files),
@@ -279,6 +328,7 @@ def guided(out_dir) -> dict:
         "history": _rows(out_dir / "history.csv")[0],
         "request": req.read_text(encoding="utf-8") if req.is_file() else "",
         "reviewer": submission.reviewer(out_dir),
+        "tools": {k: bool(v) for k, v in have.items()},
     }
 
 
@@ -300,7 +350,8 @@ def submissions() -> list[dict]:
                       if pinned else "",
                       "status": rec.get("status", ""), "folder": rec.get("folder", ""),
                       "sheet": rec.get("sheet", ""), "reviewer": rec.get("reviewer", ""),
-                      "checked_at": rec.get("checked_at", "")})  # fmt: skip
+                      "checked_at": rec.get("checked_at", ""),
+                      "packaged": len(rec.get("packaged") or {})})  # fmt: skip
     return sorted(found, key=lambda x: x["checked_at"], reverse=True)
 
 
@@ -371,6 +422,14 @@ def run_package(job: Job, folder: str, out: str, sheet: str, map_path: str, form
             submission.decide(results, issue, "override", reason=override,
                               detail=f"packaged {o['object']}")  # fmt: skip
     rows, total = _rows(out_dir / "packages.csv")
+    if (results / submission.RECORD).is_file():  # which objects are packaged, and when
+        done = submission.read(results).get("packaged") or {}
+        when = submission.now()
+        for row in csvio.read(out_dir / "packages.csv"):
+            if row.get("package"):
+                done[row["object_id"]] = {"when": when, "form": form, "package": row["package"],
+                                          "folder": str(out_dir.resolve())}  # fmt: skip
+        submission.update(results, packaged=done)
     view = guided(results) if hold is not None else None
     return {**result, "out": str(out_dir.resolve()), "packages": rows, "total": total,
             "guided": view}  # fmt: skip

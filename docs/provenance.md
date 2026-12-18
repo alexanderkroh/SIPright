@@ -97,3 +97,13 @@ wording of headings and labels is Alex's, declarative rather than conversational
 implementation is Claude's, including two choices made in building it: a *Mark as Sent*
 button in place of the design's *Send*, since SIPright never sends email, and the request
 drafted as a plain letter signed by the reviewer.
+
+## One view, December 2026
+
+Alex judged the guided screens clearer than the Expert View, noted that the overall status
+of a batch was hard to see once a baseline, issues and packages existed, and that changing
+the batch folder could leave the previous metadata sheet loaded. He asked whether the Expert
+View offered anything compelling, and decided to fold it in, with the command line and a file
+explorer standing in for raw access to the files. Claude listed what only the Expert View
+did (recording replacements, integrity against the baseline, a full re-read, file details,
+warnings, changing the standard) and proposed the Submission page that brings them together.

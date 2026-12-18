@@ -52,7 +52,7 @@ def wait(a, job):
 def test_only_this_computer_and_its_own_page_get_in(app):
     assert call(app, "/")[0] == 403  # the page needs the address the app printed
     status, page = call(app, f"/?t={app.token}")
-    assert status == 200 and app.token in page and "Check a batch" in page
+    assert status == 200 and app.token in page and "New Submission" in page
     assert call(app, "/api/defaults", token=None)[0] == 403
     assert call(app, "/api/defaults", token="guess")[0] == 403
     # A page elsewhere pointing a hostname at this computer gets nothing either
@@ -357,3 +357,27 @@ def test_a_submission_through_the_guided_view(app, delivery, tmp_path, monkeypat
     after = job["result"]["check"]["guided"]
     assert not any(i["resolution"] == "fix" and i["open"] for i in after["issues"])
     assert all(e["approved_by"] == "Alex" for e in after["history"] if e["type"] != "fixity check")
+
+
+def test_packaged_objects_are_recorded_and_results_kept_apart(
+    app, delivery, tmp_path, monkeypatch, needs_ffmpeg
+):
+    from conftest import make_sheet
+
+    monkeypatch.setattr(appmod, "home_dir", lambda: tmp_path / "sipright")
+    sheet = make_sheet(tmp_path / "metadata.xlsx")
+    out = tmp_path / "sipright" / "Batch 07"
+    body = {"folder": str(delivery), "out": str(out), "profile": "meap", "sheet": str(sheet)}
+    assert wait(app, call(app, "/api/run/check", body)[1])["status"] == "done"
+    job = wait(app, call(app, "/api/run/package", {**body, "map_path": ""})[1])
+    assert job["status"] == "done", job["error"]
+    v = job["result"]["guided"]
+    packaged = {o["object_id"]: o["packaged"] for o in v["objects"] if o["packaged"]}
+    assert set(packaged) == {"meap1234_tasc_001_a", "meap1234_reel_001"}
+    assert packaged["meap1234_reel_001"]["package"] == "meap1234_reel_001.zip"
+    assert call(app, "/api/submissions")[1]["submissions"][0]["packaged"] == 2
+    # Another submission can't be checked into this one's results folder
+    other = tmp_path / "Batch 08"
+    other.mkdir()
+    job = wait(app, call(app, "/api/run/check", {**body, "folder": str(other)})[1])
+    assert job["status"] == "failed" and "already holds the results for" in job["error"]
