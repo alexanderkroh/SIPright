@@ -1,6 +1,6 @@
 # A policy profile: see docs/profiles.md.
 name: "FADGI 3-star"
-version: 1
+version: 2
 description: >-
   FADGI's three-star requirements for every material: books, documents, manuscripts, maps,
   newspapers, prints, negatives and transparencies, each image checked against its own

@@ -138,3 +138,10 @@ columns; the first filled in is used.
 - When you submit, Merritt also needs the collection's submission profile (the end of the
   collection's address plus `_content`, such as `merritt_demo_content`). That's given at
   upload, not in these files.
+
+## Objects on hold
+
+When the inventory's folder also holds an `outstanding.csv`, every digital object with an
+open issue is held: `packages.csv` gives *on hold* and the issues as its problem, and the
+other objects are packaged. `--override REASON` packages them anyway and records the
+override in `decisions.csv`. See [resolutions](resolutions.md).

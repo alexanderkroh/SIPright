@@ -41,19 +41,34 @@ filenames:
     sequence: '_(\d+)$'
     severity: error
 
+# How the issues found are resolved, for rules not about a file's technical properties (those
+# default to a request to the producer; a rule above can set `resolution:` and `ask:`). See
+# docs/resolutions.md.
+resolutions:
+  unreadable: {resolution: producer, ask: "Please send these files again: they can't be opened."}
+  folder depth: decision
+  folder name: decision
+
 kinds:
   image:
     match: {kind: image}
     require:
-      - {field: extension, in: [tif, tiff], expected: "a TIFF (.tif)", severity: error, why: "Uncompressed TIFF"}
+      - {field: extension, in: [tif, tiff], expected: "a TIFF (.tif)", severity: error, why: "Uncompressed TIFF",
+         ask: "Please send these as TIFFs saved from the scan itself: converting a JPEG to TIFF doesn't recover what the compression lost."}
       - {field: compression, in: [none, raw, "tiff_raw"], expected: "uncompressed",
-         severity: error, why: "Uncompressed TIFF"}
+         severity: error, why: "Uncompressed TIFF",
+         ask: "Please save these again uncompressed from the master scan."}
       - {field: images_in_file, max: 1, expected: "one image (not a pyramid TIFF)", severity: error, when_extension: [tif, tiff],
-         why: "No pyramid TIFFs: one image per file, no thumbnail saved in it"}
-      - {field: dpi, min: 400, max: 600, expected: "400 to 600 dpi", severity: error, why: "400 to 600 dpi"}
-      - {field: bit_depth, in: [8], expected: "8 bits per colour", severity: error, why: "8 bits per channel (24-bit colour)"}
-      - {field: color_mode, in: [RGB], expected: "RGB colour", severity: error, why: "RGB colour (24 bits in all)"}
-      - {field: icc_profile, contains: sRGB, expected: "an sRGB colour profile", severity: error, why: "sRGB colour space"}
+         why: "No pyramid TIFFs: one image per file, no thumbnail saved in it",
+         resolution: decision}
+      - {field: dpi, min: 400, max: 600, expected: "400 to 600 dpi", severity: error, why: "400 to 600 dpi",
+         ask: "Please scan these again at 400 to 600 dpi; enlarging a scan adds no detail."}
+      - {field: bit_depth, in: [8], expected: "8 bits per colour", severity: error, why: "8 bits per channel (24-bit colour)",
+         ask: "Please make these again at 8 bits per colour (24-bit RGB)."}
+      - {field: color_mode, in: [RGB], expected: "RGB colour", severity: error, why: "RGB colour (24 bits in all)",
+         ask: "Please scan these again in RGB colour."}
+      - {field: icc_profile, contains: sRGB, expected: "an sRGB colour profile", severity: error, why: "sRGB colour space",
+         ask: "Please send these again with the sRGB colour profile the scanner used embedded in them."}
       - {field: size_mb, min: 5, max: 50, expected: "5 to 50 MB", severity: warning,
          why: "Usually 5 to 50 MB an image, depending on the original's size"}
     # Not checked: highlights no brighter than 250-250-250 and shadows no darker than 5-5-5
@@ -62,16 +77,19 @@ kinds:
   audio:
     match: {kind: audio}
     require:
-      - {field: extension, in: [wav, bwf], expected: "a WAV file (.wav)", severity: error, why: "Broadcast WAV"}
+      - {field: extension, in: [wav, bwf], expected: "a WAV file (.wav)", severity: error, why: "Broadcast WAV",
+         ask: "Please send these as WAV files, transferred again from the original."}
       - {field: audio_codec, in: [pcm_s16le, pcm_s24le, pcm_s32le], expected: "uncompressed sound",
          severity: error,
-         why: "Uncompressed PCM"}
+         why: "Uncompressed PCM", ask: "Please send these as uncompressed WAV files, transferred again from the original."}
       - {field: bwf, in: ["yes"], expected: "a Broadcast WAV, with its description chunk",
          severity: warning, why: "A Broadcast WAV, which carries a description of the recording"}
       # 96 kHz/24-bit is recommended for the preservation master; a 44.1 kHz/16-bit file may
       # stand in for it where storage is short. Below that doesn't meet the guidance.
-      - {field: sample_rate, min: 44100, expected: "at least 44.1 kHz", severity: error, why: "At least 44.1 kHz"}
-      - {field: bit_depth, min: 16, expected: "at least 16-bit", severity: error, why: "At least 16-bit"}
+      - {field: sample_rate, min: 44100, expected: "at least 44.1 kHz", severity: error, why: "At least 44.1 kHz",
+         ask: "Please transfer these again at 44.1 kHz or more (96 kHz recommended); resampling adds no detail."}
+      - {field: bit_depth, min: 16, expected: "at least 16-bit", severity: error, why: "At least 16-bit",
+         ask: "Please transfer these again at 16-bit or more (24-bit recommended)."}
       - {field: sample_rate, in: [96000], expected: "96 kHz", severity: warning,
          why: "96 kHz recommended for the preservation master"}
       - {field: bit_depth, in: [24], expected: "24-bit", severity: warning,

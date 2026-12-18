@@ -37,6 +37,7 @@ from sipright import (
     materials,
     package,
     profiles,
+    resolve,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -197,10 +198,15 @@ def run_package(job: Job, folder: str, out: str, sheet: str, map_path: str, form
         raise ValueError("Packaging needs a column map: this batch's profile has none.")
     out_dir = Path(out).expanduser() / ("packages" if form == "zips" else "manifests")
     inv = Path(out).expanduser() / "inventory.csv"
+    hold = None
+    if (Path(out).expanduser() / "outstanding.csv").is_file():  # objects with open issues wait
+        hold = resolve.hold(
+            resolve.gather(Path(out).expanduser(), resolve.spec_for(Path(out).expanduser()))
+        )
     result = package.run(
         Path(folder).expanduser(), Path(sheet).expanduser(), Path(map_path).expanduser(),
         out_dir, inventory=inv if inv.is_file() else None, base_url=base_url or None,
-        log=job.log, form=form,
+        log=job.log, form=form, hold=hold,
     )  # fmt: skip
     rows, total = _rows(out_dir / "packages.csv")
     return {**result, "out": str(out_dir.resolve()), "packages": rows, "total": total}

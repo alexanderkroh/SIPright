@@ -79,7 +79,7 @@ A folder:
 | File | What it holds |
 | --- | --- |
 | `profile.yaml` | `name`, `version`, `description`, and `based_on` for a copy |
-| `spec.yaml` | What the files should be: names, folders, formats, technical limits ([check](check.md)) |
+| `spec.yaml` | What the files should be: names, folders, formats, technical limits ([check](check.md)); and how each rule's issues are resolved, with the sentence a request to the producer uses (`resolution:`, `ask:`, `resolutions:`; see [resolutions](resolutions.md)) |
 | `map.yaml` | Which column of the sheet says what, and how packages are made ([match](match.md), [package](package.md)). Optional: without one, a batch can be checked but not packaged |
 
 **Built-in profiles** come with SIPright (`profiles/` in this repository) and are never

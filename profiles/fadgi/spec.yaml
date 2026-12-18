@@ -86,6 +86,16 @@ filenames:
     severity: warning
     why: "Folder names without spaces or symbols"
 
+# How the issues found are resolved, for rules not about a file's technical properties (those
+# default to a request to the producer; any rule below can set `resolution:` and `ask:`). See
+# docs/resolutions.md. A missing Broadcast WAV description can be added here, with BWF
+# MetaEdit, without a new transfer.
+resolutions:
+  unreadable: {resolution: producer, ask: "Please send these files again: they can't be opened."}
+  bwf: decision
+  folder depth: decision
+  folder name: decision
+
 kinds:
   # Every image, whatever was scanned.
   image:

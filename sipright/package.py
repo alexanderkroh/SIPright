@@ -329,7 +329,10 @@ def _first(row: dict, sheet: csvio.Sheet, names) -> str:
 
 
 def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
-        form="zips", history=None) -> dict:  # fmt: skip
+        form="zips", history=None, hold=None, override="") -> dict:  # fmt: skip
+    """hold: what's on hold (resolve.hold): an object any of whose files, or the object
+    itself, has an open issue isn't packaged; the others are. override: a reason to package
+    the objects on hold anyway; they're listed in the result."""
     if form not in ("zips", "manifests", "archivematica"):
         raise ValueError(f"packages are zips, manifests or archivematica, not {form!r}")
     merritt = form != "archivematica"
@@ -365,7 +368,8 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
     m = cfg.get("manifest") or {}
     seen_ids: dict[str, int] = {}  # identifier -> row, so none is used twice
     seen_names: dict[str, int] = {}  # package name -> row
-    copied = 0
+    copied = held = 0
+    overridden: list[dict] = []
     for line, row in zip(sheet.lines, sheet.rows, strict=True):
         names = split_names(row.get(files_col))
         oid = (row.get(oid_col) or "").strip() if oid_col else ""
@@ -406,6 +410,17 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
                 problem = f"row {line}: {count_col.strip()} isn't a number"
             elif want != counted:
                 problem = f"the sheet says {want} file{'s' if want != 1 else ''}, found {counted}"
+        if not problem and hold:
+            ids = sorted(
+                {i for n in names for i in hold["names"].get(n, [])}
+                | {i for p in paths for i in hold["paths"].get(p.relative_to(root).as_posix(), [])}
+            )
+            if ids and override:
+                overridden.append({"object": oid or local, "issues": ids})
+                log(f"hold  {oid or local}: overridden ({override})")
+            elif ids:
+                problem = f"on hold: open issue{'s' if len(ids) != 1 else ''} {', '.join(ids)}"
+                held += 1
         files = []
         for p in paths if not problem else []:
             rel = p.relative_to(root).as_posix()
@@ -612,4 +627,11 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         f"{made} package{'s' if made != 1 else ''} made, {len(report) - made} with problems; "
         f"see {out / 'packages.csv'}"
     )
-    return {"made": made, "problems": len(report) - made, "manifests": batches}
+    if held:
+        its = "their" if held != 1 else "its"
+        log(f"{held} object{'s' if held != 1 else ''} on hold until {its} issues are resolved; "
+            "see outstanding.csv")  # fmt: skip
+    result = {"made": made, "problems": len(report) - made, "manifests": batches}
+    if hold is not None:
+        result.update(held=held, overridden=overridden)
+    return result

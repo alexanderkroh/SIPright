@@ -74,3 +74,13 @@ without editing. Alex agreed.
 | Tests against the PREMIS schema Archivematica ships, its import rules, and `sha256sum -c --strict` | Claude, applying Alex's standing requirement of validation against the real thing |
 | A pull request rather than a patch, with this record and co-authorship | Alex |
 | Testing on a live Archivematica before merging | Alex's server and installation; still to be done |
+
+## Guided intake: issues, resolutions, producers and the hold, December 2026
+
+The model is Alex's, set while reviewing a design and a written spec: the persona, the three
+resolutions and their wording, one resolution per rule that can be changed for a good reason,
+a fix that needs a tool counting as safe only when the tool is installed, decisions and
+producer requests kept local rather than as PREMIS events, producers as a controlled list of
+IDs, the terms *digital object*, *submission* and *batch*, and a *hold* applying per object.
+They're listed in [resolutions](resolutions.md#where-these-decisions-came-from). The code,
+the issue IDs, and the default request sentences are Claude's, implementing that spec.

@@ -14,6 +14,12 @@ step can be checked, and corrected by hand, before the next.
     sipright baseline set inventory.csv [--note ...]   then later:
     sipright baseline compare inventory.csv   and   sipright baseline record changes.csv
     sipright profile list | show DIR | duplicate PROFILE --as NAME | pin PROFILE DIR [--reason]
+    sipright outstanding DIR   (the issues in check's results, and how each will be resolved)
+    sipright decide ISSUE --dir DIR --as producer|fix|decision --reason "..."
+        | --accept --reason "..." | --recommended | --split FILE...
+    sipright request DIR [--sent] [--remind-on YYYY-MM-DD]
+    sipright producer list | add ID --name "..." | edit ID | retire ID --reason "..."
+    sipright submission DIR [--producer ID] [--contact ...] [--origin ...] [--reviewer ...]
     sipright app [--port 8765] [--no-browser]   (the same, in a page in your browser)
 
 Where a step takes --spec or --map, --profile NAME gives both from a policy profile; and a
@@ -57,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         help="the metadata sheet, for profiles whose rules depend on the material",
     )
     p.add_argument("--map", type=Path, help="the column map that reads that sheet")  # fmt: skip
+    p.add_argument("--producer", help="who sent it: an ID from the producers list")
     p.add_argument("-o", "--out", type=Path, default=Path("issues.csv"))
 
     p = sub.add_parser("dupes", help="files with the same contents")
@@ -106,6 +113,12 @@ def main(argv: list[str] | None = None) -> int:
         help="zips (default), or a folder and object manifest per object, so Merritt checks "
         "every file's checksum on ingest; or archivematica: a standard transfer per object, "
         "with Dublin Core, checksums and the history as PREMIS for Archivematica to import",
+    )
+    p.add_argument(
+        "--override",
+        metavar="REASON",
+        default="",
+        help="package objects on hold (open issues in outstanding.csv) anyway, for this reason",
     )
 
     p = sub.add_parser(
@@ -158,6 +171,66 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--as", dest="name", help="duplicate: the new profile's name")
     p.add_argument("--reason", default="", help="pin: why the batch is changing profiles")
 
+    p = sub.add_parser(
+        "outstanding",
+        help="the issues check found, grouped, and how each will be resolved",
+        description="Writes outstanding.csv in DIR (check's results): one row per file per "
+        "issue, each issue resolved by a request to the producer, a safe fix, or a curatorial "
+        "decision. While outstanding.csv is there, package holds every object with an open "
+        "issue.",
+    )
+    p.add_argument("dir", type=Path, help="the results folder (issues.csv, fixes.csv...)")
+    p.add_argument("--spec", type=Path, help="the spec (default: the pinned profile's)")
+    p.add_argument("--profile", help="a policy profile's name or folder, in place of --spec")
+    p.add_argument("-o", "--out", type=Path)
+
+    p = sub.add_parser("decide", help="record a decision about an issue in outstanding.csv")
+    p.add_argument("issue")
+    p.add_argument("--dir", type=Path, default=Path("."), help="the results folder")
+    p.add_argument("--as", dest="as_", choices=["producer", "fix", "decision"],
+                   help="change how the issue is resolved (needs --reason)")  # fmt: skip
+    p.add_argument("--accept", action="store_true", help="accept it as it is (needs --reason)")
+    p.add_argument("--recommended", action="store_true", help="take the recommended option")
+    p.add_argument("--split", nargs="+", default=[], metavar="FILE",
+                   help="move these files into an issue of their own")  # fmt: skip
+    p.add_argument("--file", dest="files", action="append", default=[],
+                   help="only for this file of the issue (again for more)")  # fmt: skip
+    p.add_argument("--reason", default="")
+    p.add_argument("--by", default="", help="who decided (default: the submission's reviewer)")
+    p.add_argument("--spec", type=Path)
+    p.add_argument("--profile")
+
+    p = sub.add_parser(
+        "request",
+        help="draft the requests to the content producer, for you to send",
+        description="Writes request.md in DIR from the open issues resolved by the producer. "
+        "SIPright doesn't send it: send it yourself, then run again with --sent to record "
+        "that it went.",
+    )
+    p.add_argument("dir", type=Path)
+    p.add_argument("--sent", action="store_true", help="record that the request was sent")
+    p.add_argument("--remind-on", metavar="YYYY-MM-DD", help="when to follow up")
+    p.add_argument("-o", "--out", type=Path)
+    p.add_argument("--by", default="")
+    p.add_argument("--spec", type=Path)
+    p.add_argument("--profile")
+
+    p = sub.add_parser("producer", help="the producers list: stable IDs for who sends what")
+    p.add_argument("action", choices=["list", "add", "edit", "retire"])
+    p.add_argument("id", nargs="?")
+    p.add_argument("--name", help="the preferred name")
+    p.add_argument("--other-name", action="append", default=[], help="another name it goes by")
+    p.add_argument("--contact")
+    p.add_argument("--notes")
+    p.add_argument("--reason", default="", help="retire: why")
+
+    p = sub.add_parser("submission", help="a submission's record: producer, reviewer, status")
+    p.add_argument("dir", type=Path)
+    p.add_argument("--producer", help="an ID from the producers list")
+    p.add_argument("--contact", help="who to write to, if not the producer's contact")
+    p.add_argument("--origin", help="where it came from: a delivery, a drive, a transfer")
+    p.add_argument("--reviewer")
+
     p = sub.add_parser("app", help="the steps in a page in your browser, on this computer")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="print the address; don't open it")
@@ -207,11 +280,15 @@ def _results(a) -> Path | None:
     if a.command == "fix":
         src = a.apply or a.inventory
         return src.parent if src else None
+    if a.command == "outstanding":
+        return a.dir
+    if a.command in ("decide", "request"):
+        return a.dir
     return None
 
 
 def _run(a) -> int:
-    if a.command in ("check", "match", "package", "fix"):
+    if a.command in ("check", "match", "package", "fix", "outstanding", "decide", "request"):
         _rules(a, _results(a))
     if a.command == "inventory":
         from sipright import inventory
@@ -224,6 +301,10 @@ def _run(a) -> int:
 
         if not a.spec:
             raise ValueError("check needs --spec or --profile")
+        if a.producer:
+            from sipright import submission
+
+            submission.update(a.out.parent, producer=a.producer)
         counts = check.run(a.inventory, a.spec, a.out, metadata=a.metadata, map_path=a.map)
         return 1 if any(sev == "error" for sev, _ in counts) else 0
     elif a.command == "dupes":
@@ -250,7 +331,23 @@ def _run(a) -> int:
 
         if not a.map:
             raise ValueError("package needs --map, or a --profile with a column map")
-        package.run(a.folder, a.metadata, a.map, a.out, a.inventory, a.base_url, form=a.form)
+        hold, results = None, a.inventory.parent if a.inventory else None
+        if results and (results / "outstanding.csv").is_file():
+            from sipright import resolve
+
+            hold = resolve.hold(resolve.gather(results, resolve.spec_for(results)))
+        elif a.override:
+            raise ValueError("--override needs --inventory, in a results folder with "
+                             "outstanding.csv")  # fmt: skip
+        r = package.run(a.folder, a.metadata, a.map, a.out, a.inventory, a.base_url,
+                        form=a.form, hold=hold, override=a.override)  # fmt: skip
+        if r.get("overridden"):
+            from sipright import submission
+
+            for o in r["overridden"]:
+                for issue in o["issues"]:
+                    submission.decide(results, issue, "override", reason=a.override,
+                                      detail=f"packaged {o['object']}")  # fmt: skip
     elif a.command == "fix":
         from sipright import fixes
 
@@ -291,10 +388,70 @@ def _run(a) -> int:
             print(f"{n} change{'s' if n != 1 else ''} recorded in {history}")
     elif a.command == "profile":
         return _profile(a)
+    elif a.command == "outstanding":
+        from sipright import resolve
+
+        rows = resolve.run(a.dir, a.spec, a.out)
+        return 1 if any(r["status"] in resolve.OPEN for r in rows) else 0
+    elif a.command == "decide":
+        from sipright import resolve
+
+        d = resolve.decide(a.dir, a.issue, as_=a.as_, accept=a.accept,
+                           recommended=a.recommended, split=a.split, files=a.files,
+                           reason=a.reason, by=a.by, spec_path=a.spec)  # fmt: skip
+        what = {
+            "resolution": f"now resolved by {d['resolution']}",
+            "accept": "accepted as it is",
+            "recommended": "recommended option taken",
+            "split": f"split: {d['files'].replace(';', ', ')} now {d['detail']}",
+        }[d["action"]]
+        print(f"{a.issue}: {what}; recorded in {a.dir / 'decisions.csv'}")
+        resolve.run(a.dir, a.spec, log=lambda *_: None)
+    elif a.command == "request":
+        from sipright import resolve
+
+        resolve.request(a.dir, a.out, sent=a.sent, remind_on=a.remind_on, by=a.by,
+                        spec_path=a.spec)  # fmt: skip
+        if (a.dir / "outstanding.csv").is_file():
+            resolve.run(a.dir, a.spec, log=lambda *_: None)
+    elif a.command == "producer":
+        return _producer(a)
+    elif a.command == "submission":
+        from sipright import submission
+
+        rec = submission.update(a.dir, producer=a.producer, contact=a.contact, origin=a.origin,
+                                reviewer=a.reviewer)  # fmt: skip
+        for k in submission.KEYS:
+            if rec.get(k):
+                print(f"{k:13} {rec[k]}")
     elif a.command == "app":
         from sipright import app
 
         return app.main(a.port, open_browser=not a.no_browser)
+    return 0
+
+
+def _producer(a) -> int:
+    from sipright import producers
+
+    if a.action != "list" and not a.id:
+        raise ValueError(f"producer {a.action} needs an ID")
+    if a.action == "list":
+        known = producers.load()
+        for pid, e in sorted(known.items()):
+            flag = "  (retired)" if e.get("retired") else ""
+            others = f"  also {', '.join(e['other_names'])}" if e.get("other_names") else ""
+            print(f"{pid:20}  {e.get('name', '')}{others}{flag}")
+        print(f"{len(known)} producer{'s' if len(known) != 1 else ''}, in {producers.path()}")
+        return 0
+    if a.action == "add":
+        e = producers.add(a.id, a.name, a.other_name, a.contact or "", a.notes or "")
+    elif a.action == "edit":
+        e = producers.edit(a.id, name=a.name, other_names=a.other_name, contact=a.contact,
+                           notes=a.notes)  # fmt: skip
+    else:
+        e = producers.retire(a.id, a.reason)
+    print(f"{e['id']}: {e.get('name', '')}" + ("  (retired)" if e.get("retired") else ""))
     return 0
 
 
