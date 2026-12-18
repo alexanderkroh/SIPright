@@ -29,9 +29,6 @@
   .top b { font-size: 1rem; letter-spacing: 0.01em; }
   .top span { color: var(--slate); font-size: 0.85rem; }
 
-  .layout { display: grid; grid-template-columns: minmax(19rem, 24rem) 1fr; gap: 1.5rem;
-            padding: 1.5rem; max-width: 92rem; margin: 0 auto; align-items: start; }
-  @media (max-width: 60rem) { .layout { grid-template-columns: 1fr; } }
 
   /* The batch slip: what's being checked */
   .slip { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
@@ -203,8 +200,6 @@
   .top .ctx { color: var(--slate); font-size: 0.85rem; white-space: nowrap; overflow: hidden;
               text-overflow: ellipsis; }
   .top .btn { font-size: 0.85rem; padding: 0.3rem 0.7rem; }
-  body[data-mode="guided"] .layout { display: none; }
-  body[data-mode="expert"] #guided { display: none; }
   .g-wrap { max-width: 62rem; margin: 0 auto; padding: 1.75rem 1.5rem 4rem; }
   .g-wrap h1 { font-size: 1.6rem; margin: 0 0 0.35rem; letter-spacing: -0.01em; }
   .g-wrap h2 { font-size: 1.15rem; margin: 0; }
@@ -297,85 +292,42 @@
     .verdict.fresh { animation: stamp 260ms ease-out; }
     @keyframes stamp { from { opacity: 0; transform: translateX(-6px); } }
   }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.9rem;
+           margin-bottom: 1.5rem; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1rem 1.1rem;
+          display: flex; flex-direction: column; gap: 0.35rem; border-top: 5px solid var(--line); }
+  .tile.err { border-top-color: var(--err); } .tile.warn { border-top-color: var(--warn); }
+  .tile.ok { border-top-color: var(--ok); }
+  .tile h2 { font-size: 1rem; margin: 0 0 0.2rem; }
+  .tile p { margin: 0; font-size: 0.9rem; }
+  .tile > .btn { margin-top: auto; align-self: flex-start; }
+  .tile > .btn:first-of-type { margin-top: 0.6rem; }
+  .tile .rebase { margin-top: 0.5rem; }
+  .file-btn { all: unset; cursor: pointer; font-family: var(--mono); font-size: 0.8rem; color: var(--act); }
+  .file-btn:hover { text-decoration: underline; }
+  .file-btn:focus-visible { outline: 3px solid var(--act); }
+  .issue .files li { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; }
+  .issue .files li .props { flex-basis: 100%; background: #f7f9f9; border-radius: 4px; padding: 0.4rem 0.6rem;
+                            margin: 0.2rem 0 0.4rem; font-family: var(--sans); }
+  .btn.small { font-size: 0.8rem; padding: 0 0.3rem; }
+  .more-panel { display: grid; gap: 0.5rem; padding: 0.6rem 0.8rem; background: #f7f9f9; border-radius: 4px; }
+  .ticks { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin-bottom: 0.4rem; }
+  .tick-file { font-family: var(--mono); font-size: 0.8rem; display: flex; gap: 0.35rem; align-items: center; }
+  details.res > summary { list-style: none; cursor: pointer; }
+  details.res > summary::-webkit-details-marker { display: none; }
+  details.res:not([open]) > summary { border-bottom: 0; }
+  .res.advice { border-top-color: var(--line); }
 </style>
 </head>
-<body data-mode="guided">
+<body>
 <header class="top"><div class="who"><b>SIPright</b><span class="ctx" id="ctx"></span>
-  <span id="version" class="ctx"></span></div>
-  <button class="btn" type="button" id="mode">Expert View</button></header>
+  <span id="version" class="ctx"></span></div></header>
 
 <main id="guided"><div class="g-wrap" id="g-screen"></div>
   <div class="g-progress" id="g-progress" hidden><span id="g-status"></span>
     <div class="error-box" id="g-error" role="alert" hidden></div>
     <pre id="g-log" aria-live="polite"></pre></div>
 </main>
-
-<div class="layout">
-  <form class="slip" id="slip" autocomplete="off">
-    <h1>Check a batch</h1>
-    <div class="field">
-      <label for="folder">Batch folder</label>
-      <div class="pick"><input id="folder" required placeholder="Choose the folder to check">
-        <button class="btn" type="button" data-pick="folder">Choose</button></div>
-    </div>
-    <div class="field">
-      <label for="sheet">Metadata sheet</label>
-      <p class="hint">Optional. A CSV or Excel file with a row for each object.</p>
-      <div class="pick"><input id="sheet" placeholder="None">
-        <button class="btn" type="button" data-pick="sheet">Choose</button></div>
-    </div>
-    <div class="field">
-      <label for="profile">Policy profile</label>
-      <p class="hint">The rules the batch is held to: what the files should be, and which
-        column of the sheet says what. The first check pins it to the batch.</p>
-      <select id="profile" class="profile-pick"></select>
-      <p class="hint profile-about" id="profile-about"></p>
-      <div id="profile-problems"></div>
-      <p class="hint">Your own profiles are kept apart from the built-in ones, in
-        <span class="path" id="profiles-dir"></span>.
-        <button class="btn quiet" type="button" id="profiles-show">Show my profiles folder</button></p>
-    </div>
-    <div id="files" hidden>
-      <div class="field">
-        <label for="spec">Specifications</label>
-        <p class="hint">What the files should be.</p>
-        <div class="pick"><input id="spec">
-          <button class="btn" type="button" data-pick="spec">Choose</button></div>
-      </div>
-      <div class="field">
-        <label for="map">Column map</label>
-        <p class="hint">Which column of the sheet says what.</p>
-        <div class="pick"><input id="map">
-          <button class="btn" type="button" data-pick="map">Choose</button></div>
-      </div>
-    </div>
-    <div class="field">
-      <label for="out">Save results in</label>
-      <p class="hint">CSV files you can open in a spreadsheet. Nothing in the batch is changed.</p>
-      <div class="pick"><input id="out" required>
-        <button class="btn" type="button" data-pick="out">Choose</button></div>
-    </div>
-    <button class="btn primary" id="run" type="submit">Check batch</button>
-    <label class="check-full"><input type="checkbox" id="full"> Read every file again, not
-      trusting sizes and dates. Slower; do it once before submitting.</label>
-    <div class="progress" id="progress" hidden>
-      <span id="status"></span>
-      <pre id="log" aria-live="polite"></pre>
-    </div>
-    <div class="error-box" id="error" role="alert" hidden></div>
-  </form>
-
-  <main class="report" id="report">
-    <div class="empty">
-      <h2>Choose a batch folder, then check it</h2>
-      <p>The check reads every file and compares it with the specifications: formats,
-        resolution, colour profiles, codecs, names and folders. With a metadata sheet, it also
-        finds files no row describes and rows whose files are missing.</p>
-      <p>A large batch can take a while the first time, since every file is read for its
-        checksum. Checking it again is quicker.</p>
-    </div>
-  </main>
-</div>
 
 <dialog id="picker" aria-labelledby="picker-title">
   <form method="dialog">
@@ -396,14 +348,14 @@
 
 <dialog id="replace" aria-labelledby="rp-title">
   <form method="dialog" id="rp-form">
-    <div class="dlg-head"><h2 id="rp-title">Replace a file</h2>
+    <div class="dlg-head"><h2 id="rp-title">Replacement received</h2>
       <p class="muted path" id="rp-old"></p></div>
     <div class="dlg-body">
       <div class="field"><label for="rp-file">New file</label>
-        <p class="hint">The rescan or new transfer, wherever it is. It's copied in; the original
-          is set aside in _removed, not deleted.</p>
+        <p class="hint">The producer's replacement, wherever it is. It's copied into the submission; the original
+          is set aside in _removed, not deleted, and the replacement recorded in the history.</p>
         <div class="pick"><input id="rp-file" required>
-          <button class="btn" type="button" data-pick="rp-file">Choose</button></div></div>
+          <button class="btn" type="button" id="rp-pick">Choose</button></div></div>
       <div class="field"><label for="rp-target">Name in the batch</label>
         <div class="pick"><input id="rp-target" required></div></div>
       <div class="field"><label for="rp-type">What was done</label>
@@ -421,7 +373,7 @@
     <div class="dlg-foot">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
       <span class="muted" id="rp-msg"></span>
-      <button class="btn primary" type="submit" value="replace">Replace</button>
+      <button class="btn primary" type="submit" value="replace">Record Replacement</button>
     </div>
   </form>
 </dialog>
@@ -430,8 +382,8 @@
 "use strict";
 const TOKEN = "__TOKEN__";
 const $ = (id) => document.getElementById(id);
-const state = { defaults: {}, result: null, tab: "issues", severity: "all", query: "",
-                pkg: null, outTouched: false };
+const state = { defaults: {}, profiles: [] };
+const g = { screen: "overview", step: 1, view: null, form: {}, producers: [], subs: [] };
 
 // Every value from disk goes in as text, never as HTML.
 function h(tag, attrs = {}, ...kids) {
@@ -455,6 +407,10 @@ function bytes(n) {
   while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; }
   return `${i ? n.toFixed(n < 10 ? 1 : 0) : n} ${u[i]}`;
 }
+// A time from the files (UTC) in this computer's own time
+const local = (t) => { const d = new Date(t); return t && !isNaN(d) ? d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : (t || ""); };
+const day = (t) => { const d = new Date(t); return t && !isNaN(d) ? d.toLocaleDateString([], { dateStyle: "medium" }) : (t || ""); };
+const cap = (t) => (t || "").replace(/^./, (c) => c.toUpperCase());
 
 async function api(path, body) {
   const opts = { headers: { "X-Token": TOKEN } };
@@ -467,163 +423,102 @@ async function api(path, body) {
   if (!res.ok) throw new Error(data.error || `The app answered ${res.status}`);
   return data;
 }
-
 function showError(msg) {
-  for (const id of ["error", "g-error"]) { const e = $(id); e.textContent = msg; e.hidden = !msg; }
-  if (msg && document.body.dataset.mode === "guided") $("g-progress").hidden = false;
+  const e = $("g-error"); e.textContent = msg; e.hidden = !msg;
+  if (msg) $("g-progress").hidden = false;
 }
+const btn = (label, onclick, cls = "btn") => h("button", { class: `${cls} act`, type: "button", onclick }, label);
 
 // ---- choosing folders and files ----
-const picker = { target: null, want: "", folder: true, path: "" };
+const picker = { target: null, want: "", folder: true, path: "", then: null };
 const PICKS = {
-  folder: { title: "Choose the batch folder", folder: true },
-  sheet: { title: "Choose the metadata sheet", want: "sheet" },
-  spec: { title: "Choose the specifications", want: "config" },
-  map: { title: "Choose the column map", want: "config" },
-  out: { title: "Choose where to save results", folder: true },
-  "rp-file": { title: "Choose the new file", want: "any" },
   "g-folder": { title: "Choose the submission folder", folder: true },
   "g-sheet": { title: "Choose the description spreadsheet", want: "sheet" },
   "g-out": { title: "Choose where to save results", folder: true },
+  "rp-file": { title: "Choose the replacement file", want: "any" },
 };
-async function openPicker(target) {
+async function openPicker(target, then) {
   const p = PICKS[target];
-  Object.assign(picker, { target, want: p.want || "", folder: !!p.folder });
+  Object.assign(picker, { target, want: p.want || "", folder: !!p.folder, then: then || null });
   $("picker-title").textContent = p.title;
   $("pk-choose").hidden = !picker.folder;
-  const current = $(target).value.trim();
-  await listFolder(current || state.defaults.home);
+  await listFolder($(target).value.trim() || state.defaults.home);
   $("picker").showModal();
 }
 async function listFolder(path) {
   try {
     const d = await api(`/api/browse?want=${picker.want}&path=${encodeURIComponent(path)}`);
     picker.path = d.path; $("pk-path").value = d.path; $("pk-msg").textContent = "";
+    const join = (name) => d.path + (d.path.endsWith(d.sep) ? "" : d.sep) + name;
     const list = $("pk-list"); list.replaceChildren();
-    if (d.parent) list.append(h("li", {}, h("button", { type: "button", class: "dir",
-      onclick: () => listFolder(d.parent) }, "..")));
-    for (const name of d.dirs) list.append(h("li", {}, h("button", { type: "button", class: "dir",
-      onclick: () => listFolder(d.path + (d.path.endsWith(d.sep) ? "" : d.sep) + name) }, name)));
-    if (!picker.folder) for (const name of d.files) list.append(h("li", {}, h("button", {
-      type: "button", class: "file",
-      onclick: () => choose(d.path + (d.path.endsWith(d.sep) ? "" : d.sep) + name) }, name)));
+    if (d.parent) list.append(h("li", {}, h("button", { type: "button", class: "dir", onclick: () => listFolder(d.parent) }, "..")));
+    for (const name of d.dirs) list.append(h("li", {}, h("button", { type: "button", class: "dir", onclick: () => listFolder(join(name)) }, name)));
+    if (!picker.folder) for (const name of d.files) list.append(h("li", {}, h("button", { type: "button", class: "file", onclick: () => choose(join(name)) }, name)));
     if (!d.dirs.length && !(picker.folder ? 0 : d.files.length))
-      list.append(h("li", { class: "more" }, picker.folder ? "No folders in here."
-        : "No folders, and no files of the right kind, in here."));
-    const places = $("pk-places"); places.replaceChildren(
-      h("button", { type: "button", class: "btn", onclick: () => listFolder(d.home) }, "Home"),
-      ...d.drives.map((dr) => h("button", { type: "button", class: "btn",
-        onclick: () => listFolder(dr) }, dr)));
+      list.append(h("li", { class: "more" }, picker.folder ? "No folders in here." : "No folders, and no files of the right kind, in here."));
+    $("pk-places").replaceChildren(btn("Home", () => listFolder(d.home)), ...d.drives.map((dr) => btn(dr, () => listFolder(dr))));
   } catch (e) { $("pk-msg").textContent = e.message; }
 }
 function showEnd(input) { input.title = input.value; input.scrollLeft = input.scrollWidth; }
 function choose(path) {
-  $(picker.target).value = path; showEnd($(picker.target));
-  if (picker.target === "rp-file") {
-    const old = replacing.path, folder = old.includes("/") ? old.slice(0, old.lastIndexOf("/") + 1) : "";
-    $("rp-target").value = folder + path.split(/[\\/]/).pop();
-  }
-  if (picker.target === "folder") suggestOut();
-  if (picker.target === "g-folder" && !$("g-out").value.trim()) {
-    const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop(), sep = state.defaults.home.includes("\\") ? "\\" : "/";
-    $("g-out").value = `${state.defaults.out_base}${sep}${name}`; showEnd($("g-out"));
-  }
-  if (picker.target === "out") state.outTouched = true;
+  const input = $(picker.target); input.value = path; showEnd(input);
   $("picker").close();
+  if (picker.then) picker.then(path);
 }
 $("pk-choose").addEventListener("click", () => choose(picker.path));
 $("pk-go").addEventListener("click", () => listFolder($("pk-path").value));
-$("pk-path").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); listFolder($("pk-path").value); }
-});
-document.querySelectorAll("[data-pick]").forEach((b) =>
-  b.addEventListener("click", () => openPicker(b.dataset.pick)));
-$("out").addEventListener("input", () => { state.outTouched = true; });
-document.querySelectorAll(".pick input").forEach((i) => i.addEventListener("blur", () => showEnd(i)));
-$("folder").addEventListener("change", suggestOut);
-function suggestOut() {
-  if (state.outTouched) return;
-  const name = $("folder").value.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-  if (name) { $("out").value = `${state.defaults.out_base}${state.defaults.home.includes("\\") ? "\\" : "/"}${name}`; showEnd($("out")); }
-}
+$("pk-path").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); listFolder($("pk-path").value); } });
+document.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => openPicker(b.dataset.pick)));
 
-// ---- running ----
+// ---- running a step ----
+const VERBS = { check: "Checking", package: "Packaging", apply: "Applying fixes", record: "Recording",
+  baseline: "Setting the baseline", replace: "Recording the replacement", profile: "Changing the standard" };
 async function run(kind, body) {
-  showError(""); $("run").disabled = true;
-  const actions = [...document.querySelectorAll("button.act")];
-  actions.forEach((b) => { b.disabled = true; });
-  const verb = { check: body && body.full ? "Reading every file" : "Checking", package: "Packaging",
-    fixes: "Finding fixes", apply: "Applying fixes", record: "Recording", baseline: "Setting the baseline",
-    replace: "Replacing" }[kind];
-  const say = (t) => { $("status").textContent = t; $("g-status").textContent = t; };
-  const log = (t) => { for (const id of ["log", "g-log"]) { $(id).textContent = t; $(id).scrollTop = $(id).scrollHeight; } };
-  $("progress").hidden = false; $("g-progress").hidden = document.body.dataset.mode !== "guided";
-  log(""); say(`${verb} ...`);
+  showError("");
+  document.querySelectorAll("button.act").forEach((b) => { b.disabled = true; });
+  const verb = kind === "check" && body.full ? "Reading every file" : VERBS[kind];
+  const say = (t) => { $("g-status").textContent = t; };
+  const log = (t) => { $("g-log").textContent = t; $("g-log").scrollTop = $("g-log").scrollHeight; };
+  $("g-progress").hidden = false; log(""); say(`${verb} ...`);
   try {
     let job = await api(`/api/run/${kind}`, body);
     while (job.status === "running") {
       await new Promise((r) => setTimeout(r, 700));
       job = await api(`/api/jobs/${job.id}`);
-      log(job.log.join("\n"));
-      say(`${verb} ... ${job.seconds}s`);
+      log(job.log.join("\n")); say(`${verb} ... ${job.seconds}s`);
     }
     if (job.status === "failed") throw new Error(job.error);
     say(`Finished in ${job.seconds}s`);
-    if (document.body.dataset.mode === "guided") setTimeout(() => { if (!$("g-error").textContent) $("g-progress").hidden = true; }, 1500);
-    refreshProfiles();  // a profile may have been edited meanwhile: keep its version current
+    setTimeout(() => { if ($("g-error").hidden) $("g-progress").hidden = true; }, 1500);
     return job.result;
   } catch (e) { showError(e.message); say("Stopped"); return null; }
-  finally { $("run").disabled = false; actions.forEach((b) => { b.disabled = false; }); }
+  finally { document.querySelectorAll("button.act").forEach((b) => { b.disabled = false; }); }
 }
+// A step's result, as the submission now stands
+function take(res) {
+  if (!res) return false;
+  const v = res.guided || (res.check && res.check.guided);
+  if (v) g.view = v;
+  return true;
+}
+// The submission's own folders and files, for the steps that need them
+const base = () => { const r = g.view.record; return { folder: r.folder, out: g.view.out, spec: r.spec || "", sheet: r.sheet || "", map_path: r.map || "" }; };
 
-// ---- policy profiles ----
-const FILES = "__files__";  // the choice of separate spec and map files instead
-const usingFiles = () => $("profile").value === FILES;
-function showProfiles(list, chosen) {
-  const sel = $("profile"); sel.replaceChildren();
-  const groups = [["Built in", list.filter((p) => p.builtin)], ["Yours", list.filter((p) => !p.builtin)]];
-  for (const [label, items] of groups) {
-    if (!items.length) continue;
-    sel.append(h("optgroup", { label }, items.map((p) => h("option", { value: p.path }, `${p.name}, version ${p.version}`))));
-  }
-  sel.append(h("option", { value: FILES }, "Separate spec and map files instead"));
-  state.profiles = list;
-  sel.value = list.some((p) => p.path === chosen) ? chosen : (list[0] ? list[0].path : FILES);
-  profileChosen();
-}
-function profileChosen() {
-  const files = usingFiles(); $("files").hidden = !files; $("spec").required = files;
-  const p = (state.profiles || []).find((x) => x.path === $("profile").value);
-  $("profile-about").textContent = files ? "Nothing is pinned: the files are read as they are at each check."
-    : p ? [p.based_on && `Based on ${p.based_on}.`, p.description].filter(Boolean).join(" ") : "";
-  if (files) requestAnimationFrame(() => { showEnd($("spec")); showEnd($("map")); });
-}
-$("profile").addEventListener("change", profileChosen);
-$("profiles-show").addEventListener("click", () =>
-  api("/api/profiles/reveal", {}).catch((e) => showError(e.message)));
-const refreshProfiles = () => api("/api/profiles").then((d) => {
-  if (Array.isArray(d)) d = { profiles: d };  // a server from before problems were reported
-  showProfiles(d.profiles, $("profile").value); showProblems(d.problems);
-}).catch(() => {});
-// A profile that can't be read is named, so a typo doesn't make it vanish without a word
-function showProblems(problems) {
-  $("profile-problems").replaceChildren(...(problems || []).map((p) =>
-    h("p", { class: "hint err-text" }, `Can't use ${p.folder}: ${p.why}`)));
-}
-// What a step is told to check against; a batch with a pinned profile uses that whatever is sent
-const rules = () => usingFiles()
-  ? { spec: $("spec").value.trim(), map_path: $("map").value.trim() }
-  : { spec: "", map_path: "", profile: $("profile").value };
-
-$("slip").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const result = await run("check", { folder: $("folder").value.trim(), out: $("out").value.trim(),
-    ...rules(), sheet: $("sheet").value.trim(), full: $("full").checked });
-  $("full").checked = false;
-  if (result) { state.result = result; state.pkg = null; state.fixes = null; state.fresh = true; render(); }
-});
-
-// ---- the report ----
+// ---- words ----
+const RES = {
+  producer: { title: "Requests to the Content Producer", chip: "producer request", chips: "producer requests",
+    note: "Not fixable after capture. Replacement files required from the producer." },
+  fix: { title: "Safely Fix Now", chip: "safe fix", chips: "safe fixes", note: "No captured content changes. Each fix is verified and recorded." },
+  decision: { title: "Curatorial Decisions Needed", chip: "curatorial decision", chips: "curatorial decisions", note: "Recommended option preselected." },
+};
+const RES_WORDS = { producer: "a request to the content producer", fix: "a safe fix", decision: "a curatorial decision" };
+const ACTION_NAMES = { resolution: "Resolution changed", accept: "Accepted as is", recommended: "Recommended option taken",
+  split: "Issue split", "request sent": "Requested from the producer", override: "Hold overridden" };
+const EVENT_NAMES = { "filename change": "Renamed or moved", migration: "Converted or rewrapped",
+  quarantine: "Set aside", unquarantine: "Put back", "metadata modification": "Sheet corrected",
+  "message digest calculation": "Baseline set", "policy assignment": "Standard pinned", "fixity check": "Every file read again",
+  capture: "Scanned or transferred again", modification: "Edited", normalization: "Normalized",
+  creation: "Made new", deletion: "Deleted" };
 const STATUS_TEXT = {
   "no metadata": ["Files no row describes", "On disk, but no row of the sheet names them: undescribed, misnamed, or extra."],
   "no file": ["Rows whose files aren't there", "Named in the sheet, but not found: missing, misnamed, or never made."],
@@ -632,602 +527,47 @@ const STATUS_TEXT = {
   "numbering": ["Page numbers to fix", "Gaps, repeats, mixed widths, or no leading zero."],
   "object folder": ["Object folders with the wrong name", "A multi-page object's folder should have the object's name."],
 };
-// What each rule checks, in words, for the group headings
 const RULES = {
   extension: "file type", compression: "compression", images_in_file: "images in the file",
-  dpi: "resolution", bit_depth: "bit depth", color_mode: "colour mode",
-  icc_profile: "colour profile", size_mb: "file size", audio_codec: "sound format",
-  bwf: "Broadcast WAV", sample_rate: "sample rate", video_codec: "video format",
-  pixel_format: "colour sampling", bit_rate_mbps: "bit rate", "access copy": "access copy",
-  "system file": "system clutter", unreadable: "unreadable file",
+  dpi: "resolution", bit_depth: "bit depth", color_mode: "colour mode", icc_profile: "colour profile",
+  size_mb: "file size", audio_codec: "sound format", bwf: "Broadcast WAV", sample_rate: "sample rate",
+  video_codec: "video format", pixel_format: "colour sampling", bit_rate_mbps: "bit rate",
+  "access copy": "access copy", "system file": "system clutter", unreadable: "unreadable file",
 };
 const ruleName = (r) => RULES[r] || r.replace(/_/g, " ");
-function matchProblems(r) {
-  return Object.values(r.orphan_counts || {}).reduce((a, b) => a + b, 0);
+function issueTitle(i) {
+  if (i.rule === "duplicate") return "Identical files";
+  if (STATUS_TEXT[i.rule]) return STATUS_TEXT[i.rule][0];
+  const name = cap(ruleName(i.rule));
+  return i.why && i.why.toLowerCase() !== name.toLowerCase() ? `${name}: ${i.why}` : name;
 }
-
-function render() {
-  const r = state.result, rep = $("report"); rep.replaceChildren();
-  const errors = r.severities.error || 0, warnings = r.severities.warning || 0;
-  const meta = matchProblems(r), fixes = errors + meta;
-  const batch = r.folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-  let cls = "ok", title = `${batch} is ready to send`;
-  if (fixes) {
-    cls = "err";
-    const parts = [errors && plural(errors, "error"), meta && plural(meta, "metadata problem")]
-      .filter(Boolean);
-    title = `${batch} isn't ready: ${parts.join(" and ")} to fix`;
-  } else if (warnings) { cls = "warn"; title = `${batch} can go, with ${plural(warnings, "warning")} to look at`; }
-  const kinds = Object.entries(r.kinds).sort((a, b) => b[1].files - a[1].files)
-    .map(([k, v]) => `${fmt(v.files)} ${k}`).join(", ");
-  const total = Object.values(r.kinds).reduce((a, v) => a + v.bytes, 0);
-  const fresh = state.fresh ? " fresh" : ""; state.fresh = false;
-  rep.append(h("section", { class: `verdict ${cls}${fresh}` }, h("h2", {}, title),
-    h("p", { class: "num" }, `${plural(r.files, "file")} (${kinds}), ${bytes(total)}. `,
-      `Results saved in `, h("span", { class: "path" }, r.out), " ",
-      h("button", { class: "btn quiet", type: "button",
-        onclick: () => api("/api/reveal", { path: r.out }).catch((e) => showError(e.message)) },
-        "Show folder"))));
-  rep.append(rulesSection(r));
-
-  const open = r.guided ? r.guided.issues.filter((i) => i.open.length).length : null;
-  const tabs = [
-    ["issues", "Issues", open],
-    ["problems", "Problems", r.issues_total],
-    ["metadata", "Metadata", r.matched ? meta : null],
-    ["duplicates", "Duplicates", r.duplicate_groups],
-    ["fixes", "Fixes", state.fixes ? state.fixes.fixes.filter((f) => f.status === "ready").length : null],
-    ["changes", "Changes", r.baseline ? r.baseline.total : null],
-    ["history", "History", r.history.length || null],
-    ["package", "Package", null],
-  ];
-  const bar = h("div", { class: "tabs", role: "tablist" });
-  for (const [id, label, n] of tabs) bar.append(h("button", { type: "button", role: "tab",
-    "aria-selected": state.tab === id ? "true" : "false",
-    onclick: () => { state.tab = id; render(); } },
-    label, n === null ? null : h("span", { class: "count num" }, fmt(n))));
-  rep.append(bar);
-  const panel = h("div", { role: "tabpanel" });
-  rep.append(panel);
-  ({ issues: issuesPanel, problems, metadata, duplicates, fixes: fixesPanel, changes: changesPanel,
-     history: historyPanel, package: packagePanel })[state.tab](panel, r);
-}
-
-// How many image files were judged as each material, and how: the sheet, their names, assumed
-function materialsLine(list) {
-  const how = { sheet: "from the sheet", name: "from names or folders", assumed: "assumed" };
-  const byLabel = new Map();
-  for (const m of list) {
-    if (!byLabel.has(m.label)) byLabel.set(m.label, []);
-    byLabel.get(m.label).push(m);
-  }
-  const items = [...byLabel].map(([label, ms]) => h("li", {}, h("span", { class: "mat" }, label), ": ",
-    ...ms.flatMap((m, i) => [i ? ", " : "", h("span", { class: m.source === "assumed" ? "warn-text" : "" },
-      `${fmt(m.files)} ${how[m.source]}`)])));
-  const assumed = list.some((m) => m.source === "assumed");
-  return h("div", { class: "materials" }, h("p", {}, h("b", {}, "Images checked as:")),
-    h("ul", {}, items),
-    assumed ? h("p", { class: "muted" }, "Assumed means nothing in the sheet or the file's name said what it is. Say so in the object's row of the sheet (the column map names the column), or put the files in a folder named for the material.") : "");
-}
-
-function rulesSection(r) {
-  const pr = r.profile, box = h("section", { class: "base rules" });
-  if (!pr) {
-    box.append(h("p", {}, h("b", {}, "Rules: "), "the spec and map files chosen, read as they are at each check. Nothing is pinned to this batch."));
-    return box;
-  }
-  box.append(h("p", {}, h("b", {}, "Held to: "), `${pr.name}, version ${pr.version}`,
-    h("span", { class: "muted" }, `, pinned ${when(pr.pinned_at)} by ${pr.pinned_by}`,
-      pr.replaces ? `, replacing ${pr.replaces}: ${pr.reason}` : "", ".")));
-  if ((r.materials || []).length) box.append(materialsLine(r.materials));
-  const latest = pr.latest, chosen = r.chosen;
-  let offer = null;  // the profile to offer switching to, and why
-  if (pr.state === "changed" && latest) {
-    box.append(h("p", { class: "warn-text" }, `${pr.name} has changed since it was pinned`,
-      latest.version !== pr.version ? ` (it's now version ${latest.version})` : ", though its version number hasn't",
-      ". This batch is still checked against the pinned copy."));
-    offer = { path: latest.path, label: `Use ${latest.name}, version ${latest.version}` };
-  } else if (pr.state === "missing") {
-    box.append(h("p", { class: "muted" }, "The profile it was copied from is no longer there; the pinned copy is used."));
-  } else if (pr.state === "altered") {
-    box.append(h("p", { class: "err-text" }, "The pinned copy has been edited by hand since it was pinned, so these results aren't against the rules recorded. Pin a profile again, with a reason, to put that right."));
-    if (latest) offer = { path: latest.path, label: `Pin ${latest.name} again` };
-  }
-  if (chosen && chosen.path !== pr.source) {
-    box.append(h("p", { class: "warn-text" }, `You chose ${chosen.name}, but this batch is pinned to ${pr.name}, so ${pr.name} was used.`));
-    offer = { path: chosen.path, label: `Switch to ${chosen.name}, version ${chosen.version}` };
-  } else if (!chosen && usingFiles()) {
-    box.append(h("p", { class: "muted" }, `This batch is pinned to ${pr.name}, so the spec and map files chosen weren't used.`));
-  }
-  if (!offer) return box;
-  const form = h("form", { class: "rebase", hidden: true, onsubmit: async (e) => {
-    e.preventDefault();
-    const res = await run("profile", { folder: r.folder, out: r.out, profile: offer.path,
-      reason: form.querySelector("#pf-reason").value.trim(), sheet: $("sheet").value.trim() });
-    if (res) { state.result = res; state.fixes = null; state.fresh = true; render(); }
-  } },
-    h("div", { class: "field" }, h("label", { for: "pf-reason" }, "Why change the rules for this batch?"),
-      h("p", { class: "hint" }, "The batch is checked again against the new rules. The old pinned copy is kept, and this is recorded in the history."),
-      h("div", { class: "pick" }, h("input", { id: "pf-reason", required: true, placeholder: "The program updated its resolution requirement" }))),
-    h("div", {}, h("button", { class: "btn primary act", type: "submit" }, offer.label)));
-  box.append(h("div", { class: "row" }, h("button", { class: "btn quiet", type: "button",
-    onclick: () => { form.hidden = !form.hidden; } }, `${offer.label}...`)), form);
-  return box;
-}
-
-function fileDetail(path, r) {
-  const d = r.details[path] || {};
-  const show = ["kind", "format_name", "extension", "size", "dpi", "bit_depth", "color_mode",
-    "icc_profile", "compression", "images_in_file", "duration", "video_codec", "pixel_format",
-    "audio_codec", "sample_rate", "bit_rate", "bwf", "sha256"];
-  const props = h("dl", { class: "props" }, show.filter((k) => d[k]).map((k) =>
-    h("div", {}, h("dt", {}, k.replace(/_/g, " ")), h("dd", {}, d[k]))));
-  if (!d.material) return props;
-  // Which rules the file was held to, and why: the sheet said, its name said, or assumed
-  const why = { sheet: `the metadata sheet says so (${d.detail})`,
-    name: `${d.detail}`, assumed: "nothing says otherwise; the profile's default" }[d.source];
-  return h("div", {}, h("p", { class: d.source === "assumed" ? "material warn-text" : "material" },
-    h("b", {}, "Checked as "), `${d.label}: ${why}.`), props);
-}
-
-function problems(panel, r) {
-  if (!r.issues.length) {
-    panel.append(h("p", { class: "note" }, "Every file meets the specifications.")); return;
-  }
-  const search = h("input", { type: "search", placeholder: "Find a file or rule",
-    "aria-label": "Find a file or rule", value: state.query,
-    oninput: (e) => { state.query = e.target.value; draw(); } });
-  const seg = h("div", { class: "seg", role: "group", "aria-label": "Show" },
-    [["all", "All"], ["error", "Errors"], ["warning", "Warnings"]].map(([v, l]) =>
-      h("button", { type: "button", "aria-pressed": state.severity === v ? "true" : "false",
-        onclick: () => { state.severity = v; render(); } }, l)));
-  const list = h("div");
-  panel.append(h("div", { class: "tools" }, seg, search), list);
-  if (r.issues_total > r.issues.length) panel.append(h("p", { class: "more" },
-    `Showing the first ${fmt(r.issues.length)} of ${fmt(r.issues_total)}; issues.csv has them all.`));
-
-  function draw() {
-    const q = state.query.toLowerCase();
-    const rows = r.issues.filter((i) => (state.severity === "all" || i.severity === state.severity)
-      && (!q || `${i.path} ${i.rule} ${i.why}`.toLowerCase().includes(q)));
-    const groups = new Map();
-    for (const i of rows) {
-      const key = `${i.severity}|${i.rule}|${i.why}`;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(i);
-    }
-    const order = [...groups.entries()].sort((a, b) =>
-      (a[1][0].severity === "error" ? 0 : 1) - (b[1][0].severity === "error" ? 0 : 1)
-      || b[1].length - a[1].length);
-    list.replaceChildren(...order.map(([, items], n) => {
-      const first = items[0], sev = first.severity === "error" ? "err" : "warn";
-      const tbody = h("tbody");
-      for (const i of items.slice(0, 500)) {
-        const detail = h("tr", { class: "detail", hidden: true },
-          h("td", { colspan: 3 }, fileDetail(i.path, r)));
-        tbody.append(h("tr", {},
-          h("td", { class: "path" }, h("button", { type: "button", "aria-expanded": "false",
-            onclick: (e) => { detail.hidden = !detail.hidden;
-              e.target.setAttribute("aria-expanded", String(!detail.hidden)); } }, i.path)),
-          h("td", {}, i.expected), h("td", { class: "path" }, i.found)), detail);
-      }
-      return h("details", { class: `group ${sev}`, open: groups.size <= 3 || n === 0 || null },
-        h("summary", {}, h("span", { class: "bar" }),
-          h("div", {}, h("h3", {}, first.why || first.rule),
-            h("p", {}, `${first.severity === "error" ? "Error" : "Warning"}: ${ruleName(first.rule)}`)),
-          h("span", { class: "n num" }, plural(items.length, "file"))),
-        h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "File"), h("th", {}, "Expected"),
-          h("th", {}, "Found"))), tbody),
-        items.length > 500 ? h("p", { class: "more" }, `And ${fmt(items.length - 500)} more.`) : null);
-    }));
-    if (!order.length) list.append(h("p", { class: "note" }, "Nothing matches."));
-  }
-  draw();
-}
-
-function metadata(panel, r) {
-  if (!r.matched) {
-    panel.append(h("p", { class: "note" }, "Choose the metadata sheet and check again to find files no row describes, rows whose files are missing, and file counts that don't agree."));
-    return;
-  }
-  if (!r.orphans.length) {
-    panel.append(h("p", { class: "note" }, "Every file has a row, and every row's files are here.")); return;
-  }
-  const by = new Map();
-  for (const o of r.orphans) { if (!by.has(o.status)) by.set(o.status, []); by.get(o.status).push(o); }
-  for (const [status, items] of by) {
-    const [title, why] = STATUS_TEXT[status] || [status, ""];
-    const named = status === "no metadata" || status === "same name twice";
-    panel.append(h("details", { class: "group err", open: by.size <= 3 || null },
-      h("summary", {}, h("span", { class: "bar" }), h("div", {}, h("h3", {}, title), h("p", {}, why)),
-        h("span", { class: "n num" }, fmt(items.length))),
-      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, named ? "File" : "Name in the sheet"),
-        h("th", {}, "Row"), h("th", {}, "Detail"))),
-        h("tbody", {}, items.slice(0, 500).map((o) => h("tr", {},
-          h("td", { class: "path" }, named ? o.path : o.name), h("td", { class: "num" }, o.row || ""),
-          h("td", {}, o.detail)))))));
-  }
-}
-
-function duplicates(panel, r) {
-  if (!r.duplicates.length) { panel.append(h("p", { class: "note" }, "No two files have the same contents.")); return; }
-  panel.append(h("p", { class: "note" }, "Files with identical contents. Nothing is removed here: to act on these, edit duplicates.csv in the results folder and run sipright apply, which moves removed files aside rather than deleting them."));
-  const groups = new Map();
-  for (const d of r.duplicates) { if (!groups.has(d.group)) groups.set(d.group, []); groups.get(d.group).push(d); }
-  for (const [, items] of groups) panel.append(h("div", { class: "group" },
-    h("table", {}, h("tbody", {}, items.map((d) => h("tr", {},
-      h("td", { class: "path" }, d.path),
-      h("td", {}, h("span", { class: `tag ${d.suggested}` }, d.suggested === "keep" ? "Keep" : "Remove")),
-      h("td", { class: "num muted" }, bytes(d.size))))))));
-}
-
-const FIX_NAMES = { quarantine: "Set aside", rename: "Rename", move: "Move", rewrap: "Rewrap" };
-
-function fixesPanel(panel, r) {
-  const sheet = $("sheet").value.trim(), { spec, map_path: map } = rules();
-  panel.append(h("p", { class: "note" }, "Fixes the app can make safely, and what to do about the rest. Nothing changes until you apply. A file that's replaced or set aside goes to the _removed folder in the batch, never deleted, and every change is recorded in History."));
-  const find = h("button", { class: "btn act", type: "button", onclick: async () => {
-    const res = await run("fixes", { folder: r.folder, out: r.out, spec, sheet, map_path: map });
-    if (res) { state.fixes = res; render(); }
-  } }, state.fixes ? "Look again" : "Find fixes");
-  panel.append(find);
-  const fx = state.fixes;
-  if (!fx) return;
-  const ready = fx.fixes.filter((f) => f.status === "ready");
-  const tool = fx.fixes.filter((f) => f.status === "needs a tool");
-  const hand = fx.fixes.filter((f) => f.status === "by hand");
-  if (!fx.fixes.length) { panel.append(h("p", { class: "note" }, "Nothing to fix.")); return; }
-
-  if (ready.length) {
-    const boxes = [];
-    const count = h("span", { class: "muted num" });
-    const apply = h("button", { class: "btn primary act", type: "button" });
-    const update = () => {
-      const n = boxes.filter((b) => b.checked).length;
-      apply.textContent = `Apply ${plural(n, "fix", "fixes")}`; apply.disabled = n === 0;
-      count.textContent = `${fmt(n)} of ${fmt(boxes.length)} chosen`;
-    };
-    const rows = ready.map((f) => {
-      const box = h("input", { type: "checkbox", checked: true, "aria-label": `${FIX_NAMES[f.fix]} ${f.path}`,
-        onchange: update });
-      box.dataset.id = f.id; boxes.push(box);
-      return h("tr", {}, h("td", { class: "tick" }, box), h("td", { class: "what" }, FIX_NAMES[f.fix] || f.fix),
-        h("td", { class: "path" }, f.path), h("td", { class: "path" }, f.target || "_removed/"),
-        h("td", {}, f.why));
-    });
-    apply.addEventListener("click", async () => {
-      const ids = boxes.filter((b) => b.checked).map((b) => b.dataset.id);
-      const res = await run("apply", { folder: r.folder, out: r.out, spec, sheet, map_path: map, ids });
-      if (!res) return;
-      if (res.check) { state.result = res.check; }
-      if (res.applied.sheet) { $("sheet").value = res.applied.sheet; showEnd($("sheet")); }
-      state.applied = res.applied; state.fixes = null; state.tab = "history"; state.fresh = true;
-      render();
-    });
-    panel.append(
-      h("div", { class: "section-head" }, h("h3", {}, "Ready to fix"), h("span", { class: "muted" },
-        "Each is checked after it's made: a renamed file is the same file; a rewrapped one has identical video and sound.")),
-      h("div", { class: "group fixlist" }, h("table", {},
-        h("thead", {}, h("tr", {}, h("th", {}, h("input", { type: "checkbox", checked: true,
-          "aria-label": "Choose all", onchange: (e) => { boxes.forEach((b) => { b.checked = e.target.checked; }); update(); } })),
-          h("th", {}, "Fix"), h("th", {}, "File"), h("th", {}, "Becomes"), h("th", {}, "Why"))),
-        h("tbody", {}, rows))),
-      h("div", { class: "applybar" }, apply, count,
-        h("span", { class: "muted" }, sheet ? "Renamed files are corrected in a copy of the metadata sheet." : "")));
-    update();
-  }
-  if (tool.length) panel.append(
-    h("div", { class: "section-head" }, h("h3", {}, "Needs a tool"), h("span", { class: "muted" },
-      "Install the tool and look again, or run the command yourself in the file's folder.")),
-    h("div", { class: "group" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "File"),
-      h("th", {}, "Command"), h("th", {}, "Why"))),
-      h("tbody", {}, tool.map((f) => h("tr", {}, h("td", { class: "path" }, f.path),
-        h("td", {}, h("code", { class: "cmd" }, f.command)), h("td", {}, f.why)))))));
-  if (hand.length) panel.append(
-    h("div", { class: "section-head" }, h("h3", {}, "To do by hand"), h("span", { class: "muted" },
-      "No tool should do these: the result would pass the check without being right.")),
-    h("div", { class: "group" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "File"),
-      h("th", {}, "What to do"), h("th", {}, h("span", { class: "muted" }, "Done it?")))),
-      h("tbody", {}, hand.map((f, i) => h("tr", {}, h("td", { class: "path" }, f.path), h("td", {}, f.why),
-        h("td", {}, !REPLACEABLE.has(f.rule) || hand.slice(0, i).some((g) => g.path === f.path && REPLACEABLE.has(g.rule)) ? null :
-          h("button", { class: "btn act", type: "button", onclick: () => openReplace(f.path, r) },
-            "Replace with"))))))));
-}
-
-// ---- replacing a file by hand ----
-// Problems with a file's content, which a new file (a rescan, a new transfer) can put right
-const REPLACEABLE = new Set(["dpi", "bit_depth", "color_mode", "icc_profile", "compression",
-  "extension", "images_in_file", "sample_rate", "bwf", "audio_codec", "video_codec", "pixel_format"]);
-const replacing = { path: "", r: null };
-function openReplace(path, r) {
-  Object.assign(replacing, { path, r });
-  $("rp-old").textContent = `Replacing ${path}`;
-  ["rp-file", "rp-target", "rp-desc", "rp-prog"].forEach((id) => { $(id).value = ""; });
-  $("rp-target").value = path; $("rp-msg").textContent = "";
-  $("replace").showModal();
-}
-$("rp-form").addEventListener("submit", async (e) => {
-  if (e.submitter && e.submitter.value === "cancel") return;
-  e.preventDefault();
-  const r = replacing.r;
-  $("replace").close();
-  const res = await run("replace", { folder: r.folder, out: r.out, ...rules(),
-    sheet: $("sheet").value.trim(), path: replacing.path,
-    new_file: $("rp-file").value.trim(), target: $("rp-target").value.trim(),
-    type: $("rp-type").value, description: $("rp-desc").value.trim(), program: $("rp-prog").value.trim() });
-  if (!res) return;
-  state.result = res.check;
-  if (res.replaced.sheet) { $("sheet").value = res.replaced.sheet; showEnd($("sheet")); }
-  state.fixes = null; state.tab = "changes"; state.fresh = true; render();
-});
-
-// ---- changes since the baseline ----
-const KIND_NAMES = { changed: "Changed", renamed: "Renamed or moved", removed: "Removed", added: "Added",
-  overwritten: "Overwritten" };
-const STATUS_NAMES = { verified: "Made and checked by the app", reported: "Described",
-  observed: "Recorded, not described", unrecorded: "Not recorded" };
-const TYPE_NAMES = { capture: "Scanned or transferred again", modification: "Edited",
-  migration: "Converted to another format", normalization: "Normalized", "filename change": "Renamed or moved",
-  creation: "Made new", deletion: "Deleted", "metadata modification": "Metadata changed" };
-const when = (t) => (t || "").replace("T", " ").replace("+00:00", " UTC");
-
-function changesPanel(panel, r) {
-  const b = r.baseline;
-  const { spec, map_path: map } = rules(), sheet = $("sheet").value.trim();
-  const base = { folder: r.folder, out: r.out, spec, sheet, map_path: map };
-  if (!b) { panel.append(h("p", { class: "note" }, "There's no baseline yet. Check the batch to set one.")); return; }
-  const m = b.meta;
-  const rebase = h("form", { class: "rebase", hidden: true, onsubmit: async (e) => {
-    e.preventDefault();
-    const res = await run("baseline", { ...base, reason: rebase.querySelector("#rb-reason").value.trim(),
-      note: rebase.querySelector("#rb-note").value.trim() });
-    if (res) { state.result = res; state.fresh = true; render(); }
-  } },
-    h("div", { class: "field" }, h("label", { for: "rb-reason" }, "Why set a new baseline?"),
-      h("p", { class: "hint" }, "The batch as it is now becomes the starting point. The old baseline is kept, and this is recorded."),
-      h("div", { class: "pick" }, h("input", { id: "rb-reason", required: true, placeholder: "Corrected batch received from the scanning team" }))),
-    h("div", { class: "field" }, h("label", { for: "rb-note" }, "Note"),
-      h("div", { class: "pick" }, h("input", { id: "rb-note", placeholder: "Optional" }))),
-    h("div", {}, h("button", { class: "btn primary act", type: "submit" }, "Set the new baseline")));
-  panel.append(h("section", { class: "base" },
-    h("p", {}, h("b", {}, "Baseline: "), `${when(m.set_at)}, set by ${m.set_by}`,
-      m.note ? ` (${m.note})` : "", m.reason ? `. Reason: ${m.reason}` : "", `. ${plural(m.files, "file")}, ${bytes(m.bytes)}.`),
-    h("p", { class: "muted" }, m.verified_at && m.verified_at !== m.set_at
-      ? `Every file last read again and compared: ${when(m.verified_at)}.`
-      : "Every file hasn't been read again since the baseline was set. Do it once before submitting: quick checks trust sizes and dates, which corruption doesn't change."),
-    h("div", { class: "row" },
-      h("button", { class: "btn act", type: "button", onclick: async () => {
-        const res = await run("check", { ...base, full: true });
-        if (res) { state.result = res; state.fresh = true; render(); }
-      } }, "Read every file again now"),
-      h("button", { class: "btn quiet", type: "button", onclick: () => { rebase.hidden = !rebase.hidden; } },
-        "Set a new baseline")),
-    rebase));
-
-  const open = b.changes.filter((c) => c.status === "unrecorded");
-  const lost = b.changes.filter((c) => c.kind === "overwritten" && c.status === "unrecorded");
-  const fresh = state.fresh ? " fresh" : ""; state.fresh = false;
-  let cls = "ok", title = "No changes since the baseline";
-  if (b.total && !open.length) title = `All ${plural(b.total, "change")} since the baseline accounted for`;
-  if (open.length) { cls = "warn"; title = `${fmt(open.length)} of ${plural(b.total, "change")} since the baseline not recorded`; }
-  if (lost.length) { cls = "err"; title = `${plural(lost.length, "file")} overwritten since the baseline: ${lost.length === 1 ? "its" : "their"} original contents are gone`; }
-  panel.append(h("section", { class: `verdict ${cls}${fresh}` }, h("h2", {}, title),
-    h("p", {}, lost.length ? "If this wasn't meant, restore the originals from a backup or from the files as they were sent, then check again. Then say what was done to each change, so the history is complete."
-      : open.length ? "Say what was done to each, so the history is complete before you submit."
-      : b.total ? "Every difference from the baseline is explained by the history." : "The batch is exactly as it was when the baseline was set.")));
-  if (!b.total) return;
-
-  const inputs = {};
-  const rows = b.changes.map((c) => {
-    let rec;
-    if (c.status === "unrecorded") {
-      const type = h("select", { "aria-label": `What was done to ${c.new_path || c.path}` },
-        Object.entries(TYPE_NAMES).map(([v, l]) => h("option", { value: v, selected: v === c.suggested || null }, l)));
-      const desc = h("input", { placeholder: "What was done, in a sentence", "aria-label": "What was done" });
-      const prog = h("input", { placeholder: "Equipment or software", "aria-label": "Equipment or software" });
-      inputs[c.id] = { type, desc, prog };
-      rec = h("td", { class: "rec" }, type, desc, prog);
-    } else {
-      rec = h("td", {}, h("span", { class: `status ${c.status}` }, STATUS_NAMES[c.status]),
-        c.explained_by ? h("div", { class: "muted", style: "font-size: 0.82rem" }, c.explained_by) : null);
-    }
-    const gone = c.kind === "overwritten" ? h("div", { class: "lost-note" },
-      "Its original contents aren't anywhere in the batch. To find them in a backup, their SHA-256 is ",
-      h("span", { class: "path" }, c.sha256), ".") : null;
-    return h("tr", { class: c.kind === "overwritten" ? "lost" : null }, h("td", { class: "what" }, KIND_NAMES[c.kind]),
-      h("td", { class: "path" }, c.path || "", c.path && c.new_path && c.new_path !== c.path ? h("div", { class: "muted" }, `now ${c.new_path}`) : null,
-        !c.path ? c.new_path : null),
-      h("td", {}, (c.observed || []).join("; ") || "", gone,
-        c.now ? h("div", { class: "muted" }, `Checked now: ${c.now}`) : null),
-      rec);
-  });
-  panel.append(h("div", { class: "group fixlist changes" }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", {}, "Change"), h("th", {}, "File"), h("th", {}, "Seen by the app"), h("th", {}, "Record"))),
-    h("tbody", {}, rows))));
-  if (open.length) panel.append(h("div", { class: "applybar" },
-    h("button", { class: "btn primary act", type: "button", onclick: async () => {
-      const changes = Object.entries(inputs).map(([id, x]) => ({ id, type: x.type.value,
-        description: x.desc.value.trim(), program: x.prog.value.trim() }));
-      const res = await run("record", { ...base, changes });
-      if (res) { state.result = res; state.fresh = true; render(); }
-    } }, `Save ${plural(open.length, "change")} to the history`),
-    h("span", { class: "muted" }, "A change saved without a description is recorded as seen but not described, so the history still shows it.")));
-}
-
-const EVENT_NAMES = { "filename change": "Renamed or moved", migration: "Converted or rewrapped",
-  quarantine: "Set aside", unquarantine: "Put back", "metadata modification": "Sheet corrected",
-  "message digest calculation": "Baseline set", "policy assignment": "Profile pinned", "fixity check": "Every file read again",
-  capture: "Scanned or transferred again", modification: "Edited", normalization: "Normalized",
-  creation: "Made new", deletion: "Deleted" };
-
-function historyPanel(panel, r) {
-  const a = state.applied; state.applied = null;
-  if (a) panel.append(h("section", { class: `verdict ${a.failed ? "warn" : "ok"} fresh` },
-    h("h2", {}, `${plural(a.done, "fix", "fixes")} made${a.failed ? `, ${fmt(a.failed)} failed` : ""}`),
-    h("p", {}, "The batch was checked again; the results above are up to date.",
-      a.sheet ? h("span", {}, " The metadata sheet with the new names is ", h("span", { class: "path" }, a.sheet),
-        ", and it's now the sheet the app uses.") : null)));
-  if (!r.history.length) {
-    panel.append(h("p", { class: "note" }, "No changes yet. Fixes you apply are recorded here, in history.csv in the results folder, and go into each package's METS as PREMIS events."));
-    return;
-  }
-  panel.append(h("p", { class: "note" }, "Every change made to the batch, newest first. Kept in history.csv in the results folder, and written into each package's METS as PREMIS events."));
-  panel.append(h("div", { class: "group" }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", {}, "When"), h("th", {}, "What"), h("th", {}, "File"),
-      h("th", {}, "Now"), h("th", {}, "Result"))),
-    h("tbody", {}, [...r.history].reverse().map((e) => h("tr", {},
-      h("td", { class: "num muted" }, (e.when || "").replace("T", " ").replace("+00:00", " UTC")),
-      h("td", {}, EVENT_NAMES[e.type] || e.type),
-      h("td", { class: "path" }, e.path), h("td", { class: "path" }, e.new_path),
-      h("td", { class: e.outcome === "success" ? "" : "err-text" }, e.detail, " ",
-        h("span", { class: "muted" }, `(${e.program}, approved by ${e.approved_by})`))))))));
-}
-
-// Objects on hold, and the expert's override
-function holdNote(r) {
-  const held = r.guided ? r.guided.objects.filter((o) => o.status === "on hold") : [];
-  const ready = r.guided ? r.guided.objects.filter((o) => o.status === "ready") : [];
-  return h("div", { class: "field" }, h("label", { for: "override" }, "Override hold with reason"),
-    h("p", { class: "hint" }, held.length
-      ? `On hold: ${plural(held.length, "digital object")} with open issues (${held.map((o) => o.object_id).join(", ")}). Ready: ${plural(ready.length, "object")}, which can be packaged now. An override packages held objects with their issues open; the reason is recorded with the submission and shown in both views.`
-      : "Nothing is on hold. Objects with open issues are held back from packaging; an override, with a reason, packages them anyway."),
-    h("div", { class: "pick" }, h("input", { id: "override", placeholder: "Leave empty to package only the ready objects" })));
-}
-
-function packagePanel(panel, r) {
-  const sheet = $("sheet").value.trim(), map = r.rules.map;
-  if (!sheet || !map) {
-    panel.append(h("p", { class: "note" }, !map ? "Packaging needs a column map, and the rules this batch is checked against have none."
-      : "Packaging needs the metadata sheet: choose it, check the batch again, then package it."));
-    return;
-  }
-  const unrec = r.baseline ? r.baseline.counts.unrecorded : 0;
-  if (unrec) panel.append(h("p", { class: "error-box" },
-    `${plural(unrec, "change")} since the baseline ${unrec === 1 ? "isn't" : "aren't"} recorded. `,
-    "Describe them under Changes before packaging, so each object's history is complete."));
-  const form = h("form", { class: "pkg", onsubmit: async (e) => {
-    e.preventDefault();
-    const as = form.querySelector("input[name=as]:checked").value;
-    const result = await run("package", { folder: r.folder, out: r.out, sheet, map_path: map,
-      form: as, base_url: form.querySelector("#base").value.trim(),
-      override: form.querySelector("#override").value.trim() });
-    if (result && result.guided) { r.guided = result.guided; g.view = result.guided; }
-    if (result) { state.pkg = result; state.pkgFresh = true; render(); }
-  } },
-    h("p", { class: "note" }, "Makes each object ready for the Merritt repository: its files with METS, MODS from the sheet, and Merritt's own description file. Rows with a problem are listed, not packaged."),
-    h("fieldset", {}, h("legend", {}, "Package as"),
-      h("label", { class: "choice" }, h("input", { type: "radio", name: "as", value: "zips", checked: true }),
-        "A zip for each object", h("span", {}, "One file per object, simplest to move and upload.")),
-      h("label", { class: "choice" }, h("input", { type: "radio", name: "as", value: "manifests" }),
-        "A folder and manifest for each object",
-        h("span", {}, "Merritt checks every file's checksum as it arrives. The files must be put on a web server one by one.")),
-      h("label", { class: "choice" }, h("input", { type: "radio", name: "as", value: "archivematica" }),
-        "An Archivematica standard transfer for each object",
-        h("span", {}, "metadata.csv, checksum.sha256 and premis.xml with the files, for a transfer source."))),
-    h("div", { class: "field" }, h("label", { for: "base" }, "Web address the packages will be served from"),
-      h("p", { class: "hint" }, "For the manifests. Leave it empty to fill in later; a placeholder is used."),
-      h("div", { class: "pick" }, h("input", { id: "base", placeholder: "https://files.example.org/batch07/" }))),
-    holdNote(r),
-    h("button", { class: "btn primary act", id: "make", type: "submit" }, "Make packages"));
-  panel.append(form);
-  const p = state.pkg;
-  if (!p) return;
-  const fresh = state.pkgFresh ? " fresh" : ""; state.pkgFresh = false;
-  panel.append(h("section", { class: `verdict ${p.problems ? "warn" : "ok"}${fresh}` },
-    h("h2", {}, `${plural(p.made, "package")} made${p.problems ? `, ${plural(p.problems, "row")} not` : ""}`),
-    h("p", {}, "Saved in ", h("span", { class: "path" }, p.out), " ",
-      h("button", { class: "btn quiet", type: "button",
-        onclick: () => api("/api/reveal", { path: p.out }).catch((e) => showError(e.message)) }, "Show folder"))));
-  panel.append(h("div", { class: "group" }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", {}, "Object"), h("th", {}, "Package"), h("th", {}, "Files"),
-      h("th", {}, "Problem or note"))),
-    h("tbody", {}, p.packages.map((x) => h("tr", {},
-      h("td", { class: "path" }, x.object_id), h("td", { class: "path" }, x.package),
-      h("td", { class: "num" }, x.files),
-      h("td", { style: x.problem ? "color: var(--err)" : null }, x.problem || x.note)))))));
-}
-
-// ---- the guided screens ----
-// Overview, New Submission, Outstanding Issues, Requests to the Content Producer, Ready for
-// Preservation. They read and write the same files as the Expert View and the command line.
-const g = { screen: "overview", step: 1, view: null, form: {}, producers: [], subs: [] };
-const RES = {
-  producer: { title: "Requests to the Content Producer", chip: "producer request",
-    note: "Not fixable after capture. Replacement files required from the producer." },
-  fix: { title: "Safely Fix Now", chip: "safe fix",
-    note: "No captured content changes. Each fix is verified and recorded." },
-  decision: { title: "Curatorial Decisions Needed", chip: "curatorial decision",
-    note: "Recommended option preselected." },
-};
-const ACTION_NAMES = { resolution: "Resolution changed", accept: "Accepted as is",
-  recommended: "Recommended option taken", split: "Issue split", "request sent": "Requested from the producer",
-  override: "Hold overridden" };
-const RES_WORDS = { producer: "a request to the content producer", fix: "a safe fix",
-  decision: "a curatorial decision" };
-
-function setMode(mode) {
-  document.body.dataset.mode = mode;
-  $("mode").textContent = mode === "guided" ? "Expert View" : "Guided View";
-  showError("");
-  showContext();
-}
-function showContext() {
-  const v = g.view, bits = [];
-  if (v && document.body.dataset.mode === "guided" && g.screen !== "overview" && g.screen !== "new") {
-    bits.push(subName(v));
-    if (v.producer) bits.push(v.producer.name);
-    if (v.standard) bits.push(v.standard);
-  }
-  $("ctx").textContent = bits.length ? bits.join(" · ") : "";
-  $("version").hidden = !!bits.length;
-}
+const issueTitleById = (v, id) => { const i = v.issues.find((x) => x.issue === id); return i ? issueTitle(i) : id; };
 const subName = (v) => (v.record.folder || v.out).replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+const statusWords = (s) => ({ "issues open": "Issues open", "waiting on producer": "Awaiting producer",
+  ready: "Ready for preservation" })[s] || s || "—";
 
-$("mode").addEventListener("click", async () => {
-  if (document.body.dataset.mode === "guided") {
-    setMode("expert");
-    const v = g.view;
-    if (!v) return;
-    $("folder").value = v.record.folder || ""; $("sheet").value = v.record.sheet || "";
-    $("out").value = v.out; state.outTouched = true;
-    ["folder", "sheet", "out"].forEach((id) => showEnd($(id)));
-    state.tab = "issues";
-    if (state.result && state.result.guided && state.result.guided.out === v.out) {
-      state.result.guided = v; render();  // the report this submission already has
-    } else {  // the report for this submission: checked again, which is quick
-      const res = await run("check", { folder: v.record.folder, out: v.out, spec: v.record.spec || "",
-        sheet: v.record.sheet || "", map_path: v.record.map || "" });
-      if (res) { state.result = res; state.fresh = true; render(); }
-    }
-  } else {
-    setMode("guided");
-    if (state.result && state.result.guided) { g.view = state.result.guided; g.screen = "issues"; }
-    draw();
-  }
-});
-
+// ---- the screens ----
 function draw() {
   const box = $("g-screen"); box.replaceChildren();
-  ({ overview, new: newSubmission, issues: outstanding, request: requestScreen,
-     ready: readyScreen })[g.screen](box);
-  showContext();
-  window.scrollTo(0, 0);
+  ({ overview, new: newSubmission, submission: hub, issues: outstanding, request: requestScreen,
+     integrity: integrityScreen, objects: objectsScreen })[g.screen](box);
+  const v = g.view, inSub = v && !["overview", "new"].includes(g.screen);
+  $("ctx").textContent = inSub ? [subName(v), v.producer && v.producer.name, v.standard].filter(Boolean).join(" · ") : "";
+  $("version").hidden = !!inSub;
 }
-function go(screen) { g.screen = screen; showError(""); draw(); }
-function fromResult(res) {
-  if (!res) return false;
-  state.result = res.check || res; state.fixes = null;
-  g.view = state.result.guided || g.view;
-  return true;
+function go(screen) { g.screen = screen; g.allRecord = false; showError(""); draw(); window.scrollTo(0, 0); }
+function crumbs(...extra) {
+  const parts = [btn("Overview", () => go("overview"))];
+  if (g.screen !== "submission") parts.push(h("span", {}, "›"), btn(subName(g.view), () => go("submission")));
+  return h("div", { class: "crumbs" }, ...parts, ...extra);
 }
-const btn = (label, onclick, cls = "btn") => h("button", { class: `${cls} act`, type: "button", onclick }, label);
 
 // Overview
 async function overview(box) {
   box.append(h("h1", {}, "Overview"),
     h("p", { class: "lead" }, "Start a check on a new submission, or open a submission in progress to continue."),
     h("div", { class: "bar-row" },
-      btn("New Submission", () => { g.step = 1; g.form = { reviewer: state.defaults.reviewer || "" }; go("new"); }, "btn primary"),
+      btn("New Submission", startNew, "btn primary"),
       btn("Show My Profiles Folder", () => api("/api/profiles/reveal", {}).catch((e) => showError(e.message)))));
   const list = h("div");
   box.append(h("h2", {}, "Submissions in Progress"), list);
@@ -1238,18 +578,19 @@ async function overview(box) {
   }
   list.append(h("div", { class: "group", style: "margin-top: 0.6rem" }, h("table", {},
     h("thead", {}, h("tr", {}, h("th", {}, "Submission"), h("th", {}, "From"), h("th", {}, "Standard"),
-      h("th", {}, "Status"), h("th", {}, "Checked"))),
+      h("th", {}, "Status"), h("th", {}, "Packaged"), h("th", {}, "Checked"))),
     h("tbody", {}, g.subs.map((x) => h("tr", { class: "rowlink", onclick: () => openSubmission(x.out) },
       h("td", {}, h("button", { type: "button" }, x.name)), h("td", {}, x.producer || "—"),
       h("td", {}, x.standard || "—"), h("td", {}, statusWords(x.status)),
+      h("td", { class: "num" }, x.packaged ? plural(x.packaged, "object") : "—"),
       h("td", { class: "num muted" }, local(x.checked_at))))))));
 }
-const statusWords = (s) => ({ "issues open": "Issues open", "waiting on producer": "Awaiting producer",
-  ready: "Ready for preservation" })[s] || s || "—";
 async function openSubmission(out) {
-  try { g.view = await api(`/api/guided?out=${encodeURIComponent(out)}`); state.result = null; go("issues"); }
+  try { g.view = await api(`/api/guided?out=${encodeURIComponent(out)}`); go("submission"); }
   catch (e) { showError(e.message); }
 }
+// A new submission always starts empty: nothing carries over from the last one
+function startNew() { g.view = null; g.step = 1; g.form = { reviewer: state.defaults.reviewer || "" }; go("new"); }
 
 // New Submission: producer, standard, files, reviewer
 const STEPS = [
@@ -1260,7 +601,6 @@ const STEPS = [
 ];
 async function newSubmission(box) {
   try { g.producers = (await api("/api/producers")).producers; } catch (e) { showError(e.message); }
-  const f = g.form;
   box.append(h("div", { class: "crumbs" }, btn("Overview", () => go("overview")),
     h("span", {}, `New Submission · Step ${g.step} of 4`)), h("h1", {}, "New Submission"),
   h("p", { class: "lead" }, "Four steps, then the whole submission is checked."));
@@ -1279,7 +619,7 @@ async function newSubmission(box) {
       const body = h("div", { class: "body" });
       steps.append(h("section", { class: "step" }, h("div", { class: "step-head" },
         h("div", {}, h("h2", {}, `${n} · ${title}`), h("p", {}, note))), body));
-      [stepProducer, stepStandard, stepFiles, stepReviewer][i](body, f);
+      [stepProducer, stepStandard, stepFiles, stepReviewer][i](body, g.form);
     }
   });
 }
@@ -1287,9 +627,9 @@ function summary(n) {
   const f = g.form;
   if (n === 1) {
     const p = g.producers.find((x) => x.id === f.producer);
-    return p ? [p.name, f.origin, p.contact && `Contact: ${p.contact}`].filter(Boolean).join(" · ") : "Not recorded";
+    return p ? [p.name, f.origin, p.contact && `Contact: ${p.contact}`].filter(Boolean).join(" · ") : "";
   }
-  if (n === 2) { const p = (state.profiles || []).find((x) => x.path === f.profile); return p ? `${p.name}, version ${p.version}` : ""; }
+  if (n === 2) { const p = state.profiles.find((x) => x.path === f.profile); return p ? `${p.name}, version ${p.version}` : ""; }
   if (n === 3) return [f.folder, f.sheet || "No description spreadsheet"].join(" · ");
   return f.reviewer;
 }
@@ -1327,9 +667,8 @@ function stepProducer(body, f) {
   }));
 }
 function stepStandard(body, f) {
-  const list = state.profiles || [];
-  f.profile = f.profile || (list[0] && list[0].path);
-  body.append(h("div", { class: "cards" }, list.map((p) => h("label", { class: "card" },
+  f.profile = f.profile || (state.profiles[0] && state.profiles[0].path);
+  body.append(h("div", { class: "cards" }, state.profiles.map((p) => h("label", { class: "card" },
     h("input", { type: "radio", name: "standard", value: p.path, checked: f.profile === p.path || null,
       onchange: () => { f.profile = p.path; } }),
     h("b", {}, `${p.name}, version ${p.version}`),
@@ -1340,74 +679,184 @@ function stepStandard(body, f) {
     showError(""); g.step = 3; draw();
   }));
 }
+function suggestOut(folder) {
+  const name = folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  return name ? `${state.defaults.out_base}${state.defaults.home.includes("\\") ? "\\" : "/"}${name}` : "";
+}
 function stepFiles(body, f) {
-  const field = (id, label, hint, value, placeholder) => h("div", { class: "field" },
-    h("label", { for: id }, label), hint ? h("p", { class: "hint" }, hint) : null,
-    h("div", { class: "pick" }, h("input", { id, value: value || "", placeholder: placeholder || "" }),
-      h("button", { class: "btn", type: "button", onclick: () => openPicker(id) }, "Choose")));
-  body.append(field("g-folder", "Submission folder", "", f.folder, "Choose the folder the producer sent"),
-    field("g-sheet", "Description spreadsheet", "Optional. The producer's CSV or Excel file with a row for each digital object. Needed for packaging.", f.sheet, "None"),
-    field("g-out", "Save results in", "CSV files you can open in a spreadsheet. Nothing in the submission is changed by checking it.", f.out, ""),
+  // Choosing another submission folder starts the rest afresh: its own spreadsheet, its own results
+  const folderChanged = (path) => {
+    path = path.trim();
+    if (path === f.folder) return;
+    f.folder = path; f.sheet = ""; $("g-sheet").value = "";
+    if (!f.outTouched) { f.out = suggestOut(path); $("g-out").value = f.out; showEnd($("g-out")); }
+  };
+  const field = (id, label, hint, value, placeholder, then) => {
+    const input = h("input", { id, value: value || "", placeholder: placeholder || "" });
+    return h("div", { class: "field" }, h("label", { for: id }, label), hint ? h("p", { class: "hint" }, hint) : null,
+      h("div", { class: "pick" }, input, h("button", { class: "btn", type: "button", onclick: () => openPicker(id, then) }, "Choose")));
+  };
+  body.append(
+    field("g-folder", "Submission folder", "", f.folder, "Choose the folder the producer sent", folderChanged),
+    field("g-sheet", "Description spreadsheet", "Optional. The producer's CSV or Excel file with a row for each digital object. Needed for packaging.", f.sheet, "None",
+      (p) => { f.sheet = p; }),
+    field("g-out", "Save results in", "A folder for this submission alone. CSV files you can open in a spreadsheet; nothing in the submission is changed by checking it.", f.out, "",
+      (p) => { f.out = p; f.outTouched = true; }),
     foot(true, () => {
-      f.folder = $("g-folder").value.trim(); f.sheet = $("g-sheet").value.trim(); f.out = $("g-out").value.trim();
+      f.sheet = $("g-sheet").value.trim(); f.out = $("g-out").value.trim();
       if (!f.folder || !f.out) return showError("Choose the submission folder, and where to save results.");
       showError(""); g.step = 4; draw();
     }));
+  $("g-folder").addEventListener("change", (e) => folderChanged(e.target.value));
+  $("g-out").addEventListener("input", () => { f.outTouched = true; });
 }
 function stepReviewer(body, f) {
   const who = h("input", { class: "g-input", value: f.reviewer || "", "aria-label": "Reviewer",
     oninput: (e) => { f.reviewer = e.target.value; } });
   body.append(who, foot(true, async () => {
-    if (!f.reviewer.trim()) return showError("Name the reviewer.");
+    if (!(f.reviewer || "").trim()) return showError("Name the reviewer.");
     const res = await run("check", { folder: f.folder, out: f.out, profile: f.profile, spec: "", map_path: "",
       sheet: f.sheet, producer: f.producer, reviewer: f.reviewer.trim(), origin: f.origin || "" });
-    if (fromResult(res)) go("issues");
+    if (take(res)) go("submission");
   }, "Check Submission"));
 }
 
-// Outstanding Issues
-function issueTitle(i) {
-  if (i.rule === "duplicate") return "Identical files";
-  if (STATUS_TEXT[i.rule]) return STATUS_TEXT[i.rule][0];
-  const name = ruleName(i.rule).replace(/^./, (c) => c.toUpperCase());
-  return i.why && i.why.toLowerCase() !== name.toLowerCase() ? `${name}: ${i.why}` : name;
+// ---- the submission: where it stands ----
+function standing(v) {
+  const open = v.issues.filter((i) => i.open.length);
+  const objs = v.objects.filter((o) => o.object_id);
+  const packaged = objs.filter((o) => o.packaged).length;
+  const ready = objs.filter((o) => o.status === "ready" && !o.packaged).length;
+  const integ = v.integrity, unrec = integ ? integ.counts.unrecorded : 0;
+  const waiting = open.filter((i) => i.resolution === "producer" && i.requested);
+  const parts = [], notes = [];
+  let cls = "ok", head;
+  if (integ && integ.overwritten) { cls = "err"; head = `${plural(integ.overwritten, "file")} overwritten since the baseline`; }
+  else if (unrec) { cls = "warn"; head = `${plural(unrec, "change")} to the files not recorded`; }
+  else if (open.length && waiting.length === open.length) { cls = "warn"; head = `Awaiting the producer since ${day(v.record.requested_on)}`; }
+  else if (open.length) { cls = "err"; head = `${plural(open.length, "issue")} open`; }
+  else if (objs.length && packaged === objs.length) head = "Packaged";
+  else head = "Ready for preservation";
+  if (open.length && !head.endsWith("open")) parts.push(plural(open.length, "issue") + " open");
+  if (objs.length) parts.push(`${fmt(packaged)} of ${plural(objs.length, "digital object")} packaged`);
+  if (ready) parts.push(`${fmt(ready)} ready to package`);
+  if (integ) parts.push(unrec ? `${plural(unrec, "change")} not recorded` : "every change since the baseline accounted for");
+  if (v.record.remind_on && open.some((i) => i.requested)) notes.push(`Follow up on ${day(v.record.remind_on)}.`);
+  return { cls, head, line: parts.join(" · "), notes };
 }
-// A time from the files (UTC) in this computer's own time
-const local = (t) => { const d = new Date(t); return t && !isNaN(d) ? d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : (t || ""); };
-function filesList(i, limit = 6) {
-  const files = i.files;
-  return h("ul", { class: "files" }, files.slice(0, limit).map((x) => h("li", {}, x)),
-    files.length > limit ? h("li", {}, `and ${fmt(files.length - limit)} more`) : null);
+function hub(box) {
+  const v = g.view, st = standing(v), open = v.issues.filter((i) => i.open.length);
+  const by = (r) => open.filter((i) => i.resolution === r);
+  const objs = v.objects.filter((o) => o.object_id), integ = v.integrity, rec = v.record;
+  box.append(crumbs(), h("h1", {}, subName(v)),
+    h("p", { class: "lead" }, [v.producer && `From ${v.producer.name}`, rec.origin, `${plural(v.files, "file")}`,
+      rec.checked_at && `checked ${local(rec.checked_at)}`, `reviewer ${v.reviewer}`].filter(Boolean).join(" · ")),
+    h("section", { class: `verdict ${st.cls}` }, h("h2", {}, st.head), h("p", {}, st.line), ...st.notes.map((n) => h("p", {}, n))),
+    h("div", { class: "bar-row" }, btn("Check Again", () => recheck()), btn("Read Every File Again", () => recheck(true)),
+      btn("Show Results Folder", () => api("/api/reveal", { path: v.out }).catch((e) => showError(e.message)))));
+  const req = by("producer"), sent = req.length && req.every((i) => i.requested);
+  const held = objs.filter((o) => o.status !== "ready").length, packaged = objs.filter((o) => o.packaged).length;
+  const tile = (title, lines, action, label, cls = "") => h("section", { class: `tile ${cls}` }, h("h2", {}, title),
+    ...lines.filter(Boolean).map((l) => h("p", {}, l)), btn(label, action));
+  box.append(h("div", { class: "tiles" },
+    tile("Outstanding Issues", [
+      open.length ? ["producer", "fix", "decision"].filter((r) => by(r).length).map((r) => plural(by(r).length, RES[r].chip, RES[r].chips)).join(", ") : "None open.",
+      `${plural(v.files_ok, "file")} meet${v.files_ok === 1 ? "s" : ""} the standard.`,
+      v.advice.length ? `${plural(v.advice.length, "piece")} of advice.` : null],
+    () => go("issues"), "Review Issues", open.length ? "err" : "ok"),
+    tile("Requests to the Content Producer", [
+      !req.length ? "Nothing to request." : sent ? `Sent ${day(rec.requested_on)}; awaiting ${plural(req.reduce((n, i) => n + i.open.length, 0), "file")}.`
+        : `${plural(req.length, "request")} not yet sent.`,
+      rec.remind_on && req.length ? `Reminder: ${day(rec.remind_on)}.` : null],
+    () => go("request"), sent ? "View Request" : "Draft Request", req.length && !sent ? "warn" : ""),
+    tile("Integrity", integ ? [
+      `Baseline set ${local(integ.meta.set_at)} by ${integ.meta.set_by}.`,
+      integ.meta.verified_at && integ.meta.verified_at !== integ.meta.set_at ? `Every file last read again ${local(integ.meta.verified_at)}.` : "Every file not yet read again since the baseline.",
+      integ.counts.unrecorded ? `${plural(integ.counts.unrecorded, "change")} not recorded.`
+        : integ.total ? `${plural(integ.total, "change")} since, all accounted for.` : "No changes since."]
+      : ["No baseline yet."], () => go("integrity"), "Review Integrity", integ && integ.counts.unrecorded ? "warn" : ""),
+    tile("Digital Objects", objs.length ? [
+      `${fmt(objs.length - held)} ready, ${fmt(held)} on hold or not packageable.`,
+      `${fmt(packaged)} packaged.`]
+      : [rec.sheet ? "None found in the description spreadsheet." : "No description spreadsheet: packaging needs one."],
+    () => go("objects"), "Objects and Packaging"),
+    standardTile(v)));
+  decisionRecord(box, v, 8);
 }
-function objectsWithIssues(v) { return v.objects.filter((o) => o.status === "on hold").length; }
+function standardTile(v) {
+  const pr = v.profile;
+  const t = h("section", { class: "tile" }, h("h2", {}, "Submission Standard"),
+    h("p", {}, v.standard || "No standard pinned."),
+    pr ? h("p", { class: "muted" }, `Pinned ${local(pr.pinned_at)} by ${pr.pinned_by}${pr.replaces ? `, replacing ${pr.replaces}: ${pr.reason}` : ""}.`) : null,
+    pr && pr.state === "changed" && pr.latest ? h("p", { class: "warn-text" }, `${pr.name} has changed since (now version ${pr.latest.version}). This submission is still held to the pinned copy.`) : null,
+    pr && pr.state === "altered" ? h("p", { class: "err-text" }, "The pinned copy has been edited by hand since it was pinned. Pin a standard again, with a reason.") : null);
+  const sel = h("select", { class: "profile-pick", "aria-label": "Standard" }, state.profiles.map((p) =>
+    h("option", { value: p.path, selected: pr && pr.latest && p.path === pr.latest.path || null }, `${p.name}, version ${p.version}`)));
+  const reason = h("input", { class: "g-input", placeholder: "Why change the standard for this submission?", "aria-label": "Reason" });
+  const form = h("div", { class: "rebase", hidden: true }, sel, reason,
+    h("p", { class: "hint muted", style: "margin: 0" }, "The submission is checked again against it. The old pinned copy is kept, and the change recorded."),
+    btn("Change Standard", async () => {
+      if (!reason.value.trim()) return showError("Give a reason for changing the standard.");
+      if (take(await run("profile", { folder: v.record.folder, out: v.out, profile: sel.value, reason: reason.value.trim(), sheet: v.record.sheet || "" }))) draw();
+    }, "btn primary"));
+  t.append(btn("Change Standard...", () => { form.hidden = !form.hidden; }), form);
+  return t;
+}
+async function recheck(full = false) {
+  if (take(await run("check", { ...base(), full }))) draw();
+}
+function decisionRecord(box, v, limit) {
+  const rows = [
+    ...v.decisions.map((d) => ({ when: d.when, what: `${ACTION_NAMES[d.action] || d.action}: ${issueTitleById(v, d.issue)}${d.action === "resolution" ? `, now ${RES_WORDS[d.resolution] || d.resolution}` : ""}`,
+      who: d.by, why: d.reason || d.detail })),
+    ...v.history.map((e) => ({ when: e.when, what: `${EVENT_NAMES[e.type] || e.type}${e.path ? `: ${e.path}` : ""}${e.path && e.new_path && e.new_path !== e.path ? ` → ${e.new_path}` : ""}`,
+      who: e.approved_by, why: e.detail })),
+  ].sort((a, b) => (b.when || "").localeCompare(a.when || ""));
+  if (g.allRecord) limit = 0;
+  const shown = limit ? rows.slice(0, limit) : rows;
+  box.append(h("div", { class: "section-head" }, h("h2", {}, "Decision Record"),
+    limit && rows.length > limit ? btn(`Show All ${fmt(rows.length)}`, () => { g.allRecord = true; draw(); }, "btn quiet") : null),
+  h("p", { class: "note" }, "Each decision, its author and its basis, recorded locally with the submission (decisions.csv). Actions on files are also written into each package as PREMIS events (history.csv)."),
+  shown.length ? h("div", { class: "group" }, h("table", {}, h("tbody", {}, shown.map((r) => h("tr", {},
+    h("td", { class: "num muted", style: "white-space: nowrap" }, local(r.when)), h("td", {}, r.what), h("td", {}, r.who || ""),
+    h("td", { class: "muted" }, r.why || "")))))) : h("p", { class: "muted" }, "No decisions yet."));
+}
+
+// ---- Outstanding Issues ----
+function fileLine(v, file, extra) {
+  const d = v.details[file];
+  const detail = d ? h("dl", { class: "props", hidden: true }, Object.entries(d).map(([k, x]) =>
+    h("div", {}, h("dt", {}, k.replace(/_/g, " ")), h("dd", {}, k === "size" ? bytes(x) : x)))) : null;
+  return h("li", {}, d ? h("button", { type: "button", class: "file-btn", "aria-expanded": "false",
+    onclick: (e) => { detail.hidden = !detail.hidden; e.target.setAttribute("aria-expanded", String(!detail.hidden)); } }, file) : file,
+  extra || null, detail);
+}
+function filesList(v, i, limit = 8, extra) {
+  return h("ul", { class: "files" }, i.files.slice(0, limit).map((f) => fileLine(v, f, extra && extra(f))),
+    i.files.length > limit ? h("li", {}, `and ${fmt(i.files.length - limit)} more`) : null);
+}
 function outstanding(box) {
   const v = g.view, open = v.issues.filter((i) => i.open.length);
   const by = (r) => open.filter((i) => i.resolution === r);
-  const checked = v.record.checked_at ? `checked ${local(v.record.checked_at)}` : "";
-  box.append(h("div", { class: "crumbs" }, btn("Overview", () => go("overview")),
-    h("span", { class: "num" }, [subName(v), plural(v.files, "file"), v.objects.length ? plural(v.objects.length, "digital object") : "", checked].filter(Boolean).join(" · ")),
-    btn("Check Again", recheck)));
-  box.append(h("h1", {}, "Outstanding Issues"));
+  box.append(crumbs(btn("Check Again", () => recheck())), h("h1", {}, "Outstanding Issues"));
   if (!open.length) {
     box.append(h("p", { class: "lead" }, `No outstanding issues. ${plural(v.files_ok, "file")} meet${v.files_ok === 1 ? "s" : ""} ${v.standard || "the standard"}.`),
-      h("div", { class: "bar-row" }, btn("Continue to Ready for Preservation", () => go("ready"), "btn primary")));
-    closedList(box, v);
-    return;
+      h("div", { class: "bar-row" }, btn("Objects and Packaging", () => go("objects"), "btn primary")));
+  } else {
+    const held = v.objects.filter((o) => o.status === "on hold").length;
+    box.append(h("p", { class: "lead" }, `${plural(open.length, "issue")}${held ? ` across ${plural(held, "digital object")}` : ""}, grouped by resolution. `,
+      `${plural(v.files_ok, "file")} meet${v.files_ok === 1 ? "s" : ""} ${v.standard || "the standard"}. Click a file name to see what was read from it.`),
+    h("div", { class: "chips" }, ["producer", "fix", "decision"].map((r) =>
+      by(r).length ? h("span", { class: `chip ${r}` }, plural(by(r).length, RES[r].chip, RES[r].chips)) : null)));
   }
-  const held = objectsWithIssues(v);
-  box.append(h("p", { class: "lead" }, `${plural(open.length, "issue")}${held ? ` across ${plural(held, "digital object")}` : ""}, grouped by resolution. `,
-    `${plural(v.files_ok, "file")} meet${v.files_ok === 1 ? "s" : ""} ${v.standard || "the standard"}.`));
-  box.append(h("div", { class: "chips" }, ["producer", "fix", "decision"].map((r) =>
-    by(r).length ? h("span", { class: `chip ${r}` }, plural(by(r).length, RES[r].chip)) : null),
-  h("span", { class: "chip" }, `${plural(v.files_ok, "file")} meet the standard`)));
-
   if (by("producer").length) {
     const sent = by("producer").every((i) => i.requested);
     box.append(h("section", { class: "res producer" },
       h("div", { class: "res-head" }, h("div", {}, h("h2", {}, RES.producer.title), h("p", {}, RES.producer.note)),
         btn(sent ? "View Request" : "Draft Request", () => go("request"), "btn primary")),
-      by("producer").map((i) => issueCard(i, [
-        h("p", { class: "ask" }, i.recommended), filesList(i), acceptLink(i)]))));
+      by("producer").map((i) => issueCard(i, [h("p", { class: "ask" }, i.recommended),
+        filesList(v, i, 8, (f) => i.open.includes(f) ? h("button", { class: "btn quiet small", type: "button", onclick: () => openReplace(f) }, "Replacement received...") : null),
+        more(i)]))));
   }
   if (by("fix").length) {
     const n = v.fix_ids.length;
@@ -1415,15 +864,28 @@ function outstanding(box) {
       h("div", { class: "res-head" }, h("div", {}, h("h2", {}, RES.fix.title), h("p", {}, RES.fix.note)),
         n ? btn(`Apply ${plural(n, "Fix", "Fixes")}`, applyFixes, "btn primary") : null),
       by("fix").map((i) => issueCard(i, [
-        h("p", { class: "ask" }, i.rows.length === 1 ? i.recommended.replace(/^./, (c) => c.toUpperCase()) : `${plural(i.rows.length, "file")}: ${i.rows.map((r) => r.recommended).slice(0, 3).join("; ")}${i.rows.length > 3 ? "; ..." : ""}`),
-        filesList(i)]))));
+        h("p", { class: "ask" }, i.rows.length === 1 ? cap(i.recommended) : `${plural(i.rows.length, "file")}: ${i.rows.map((r) => r.recommended).slice(0, 3).join("; ")}${i.rows.length > 3 ? "; ..." : ""}`),
+        filesList(v, i), more(i)]))));
   }
   if (by("decision").length) {
     box.append(h("section", { class: "res decision" },
       h("div", { class: "res-head" }, h("div", {}, h("h2", {}, RES.decision.title), h("p", {}, RES.decision.note))),
       by("decision").map(decisionCard)));
   }
-  box.append(h("div", { class: "bar-row" }, btn("Continue to Ready for Preservation", () => go("ready"), "btn primary")));
+  if (v.needs_tool.length) {
+    box.append(h("section", { class: "res" }, h("div", { class: "res-head" }, h("div", {}, h("h2", {}, "Needs a Tool"),
+      h("p", {}, "These could be fixed safely with a tool that isn't installed here. Install it and check again, or run the command yourself in the file's folder."))),
+    v.needs_tool.map((t) => h("div", { class: "issue" }, h("h3", {}, t.file), h("p", { class: "why" }, t.why), h("code", { class: "cmd" }, t.command)))));
+  }
+  if (v.advice.length) {
+    box.append(h("details", { class: "res advice" }, h("summary", { class: "res-head" }, h("div", {}, h("h2", {}, `Advice: ${plural(v.advice.length, "recommendation")}`),
+      h("p", {}, "What the standard recommends but doesn't require. Nothing here holds the submission."))),
+    v.advice.map((a) => h("div", { class: "issue" }, h("h3", {}, issueTitle(a)),
+      a.expected ? h("p", { class: "why" }, `Recommended: ${a.expected}`) : null,
+      h("ul", { class: "files" }, a.files.slice(0, 12).map((f) => fileLine(v, f.file, f.found ? h("span", { class: "muted" }, ` (${f.found})`) : null)),
+        a.files.length > 12 ? h("li", {}, `and ${fmt(a.files.length - 12)} more`) : null)))));
+  }
+  if (open.length) box.append(h("div", { class: "bar-row" }, btn("Objects and Packaging", () => go("objects"), "btn primary")));
   closedList(box, v);
 }
 function issueCard(i, kids) {
@@ -1431,14 +893,25 @@ function issueCard(i, kids) {
     i.open.length < i.files.length ? h("span", { class: "badge" }, `${fmt(i.open.length)} of ${fmt(i.files.length)} open`) : null),
   ...kids);
 }
-function acceptLink(i) {
-  const reason = h("input", { placeholder: "Why accept these files as they are?", "aria-label": "Reason" });
-  const row = h("div", { class: "decide-row", hidden: true }, reason,
-    btn("Accept as Is", () => decide(i, "accept", reason.value.trim())));
+// The rest of what can be decided about an issue: accept, another resolution, part of it
+function more(i) {
+  const reason = h("input", { placeholder: "Reason", "aria-label": "Reason" });
+  const res = h("select", { "aria-label": "Resolution", class: "profile-pick", style: "width: auto" },
+    ["producer", "fix", "decision"].filter((x) => x !== i.resolution).map((x) => h("option", { value: x }, `Make it ${RES_WORDS[x]}`)));
+  const boxes = i.open.map((f) => h("label", { class: "tick-file" }, h("input", { type: "checkbox", value: f }), f));
+  const ticked = () => boxes.map((b) => b.querySelector("input")).filter((x) => x.checked).map((x) => x.value);
+  const panel = h("div", { class: "more-panel", hidden: true },
+    h("div", { class: "decide-row" }, reason),
+    h("div", { class: "decide-row" },
+      btn("Accept as Is", () => decide(i, "accept", reason.value.trim(), ticked())), res,
+      btn("Change Resolution", () => decide(i, "resolution", reason.value.trim(), [], res.value))),
+    i.open.length > 1 ? h("div", {}, h("p", { class: "hint muted", style: "margin: 0.3rem 0" }, "Tick files to accept only those, or to split them into an issue of their own:"),
+      h("div", { class: "ticks" }, boxes), btn("Split Ticked Files Off", () => decide(i, "split", reason.value.trim(), ticked()))) : null);
   return h("div", {}, h("button", { class: "btn quiet", type: "button", style: "padding-left: 0",
-    onclick: () => { row.hidden = !row.hidden; } }, "Accept as is instead..."), row);
+    onclick: () => { panel.hidden = !panel.hidden; } }, "More..."), panel);
 }
 function decisionCard(i) {
+  const v = g.view;
   const fixable = i.rows.filter((r) => r.recommended.startsWith("a safe fix is ready")).map((r) => r.file);
   const name = `opt-${i.issue}`;
   const options = [["recommended", `Recommended: ${recommendedWords(i)}`]];
@@ -1449,8 +922,7 @@ function decisionCard(i) {
     h("input", { type: "radio", name, value: val, checked: n === 0 || null }), label)));
   const why = i.rule === "duplicate" ? "Files with the same contents. One copy is kept."
     : STATUS_TEXT[i.rule] ? STATUS_TEXT[i.rule][1] : "";
-  return issueCard(i, [why ? h("p", { class: "why" }, why) : null,
-    filesList(i), opts,
+  return issueCard(i, [why ? h("p", { class: "why" }, why) : null, filesList(v, i), opts,
     h("div", { class: "decide-row" }, reason, btn("Record Decision", () => {
       const pick = opts.querySelector("input:checked").value;
       if (pick === "recommended") return decide(i, "recommended", reason.value.trim());
@@ -1465,13 +937,12 @@ function recommendedWords(i) {
   let recs = [...new Set(i.rows.map((r) => strip(r.recommended)).filter(Boolean))];
   const rest = recs.filter((t) => !t.startsWith("a safe fix is ready"));
   if (rest.length) recs = rest;  // the safe fixes have their own option
-  if (!recs.length) return "as the standard says";
-  return recs.join(" Or: ");
+  return recs.length ? recs.join(" Or: ") : "as the standard says";
 }
 async function decide(i, action, reason, files = [], resolution = "") {
   try {
     g.view = await api("/api/decide", { out: g.view.out, issue: i.issue, action, reason, files, resolution });
-    state.result = null; showError(""); draw();
+    showError(""); draw();
   } catch (e) { showError(e.message); }
 }
 function closedList(box, v) {
@@ -1485,23 +956,42 @@ function closedList(box, v) {
         h("td", { class: "muted" }, [d.by, d.reason].filter(Boolean).join(": ")));
     }))))));
 }
-async function recheck() {
-  const v = g.view;
-  const res = await run("check", { folder: v.record.folder, out: v.out, spec: v.record.spec || "",
-    sheet: v.record.sheet || "", map_path: v.record.map || "" });
-  if (fromResult(res)) draw();
-}
 async function applyFixes() {
-  const v = g.view;
-  const res = await run("apply", { folder: v.record.folder, out: v.out, spec: v.record.spec || "",
-    sheet: v.record.sheet || "", map_path: v.record.map || "", ids: v.fix_ids });
-  if (fromResult(res)) {
+  const res = await run("apply", { ...base(), ids: g.view.fix_ids });
+  if (take(res)) {
     if (res.applied && res.applied.sheet) g.view.record.sheet = res.applied.sheet;
     draw();
   }
 }
 
-// Requests to the Content Producer
+// A replacement from the producer: copied in, the original set aside, recorded as a PREMIS event
+const replacing = { path: "" };
+function openReplace(path) {
+  replacing.path = path;
+  $("rp-old").textContent = `Replacing ${path}`;
+  ["rp-file", "rp-desc", "rp-prog"].forEach((id) => { $(id).value = ""; });
+  $("rp-target").value = path; $("rp-msg").textContent = "";
+  $("rp-type").value = "capture";
+  $("replace").showModal();
+}
+$("rp-pick").addEventListener("click", () => openPicker("rp-file", (path) => {
+  const old = replacing.path, folder = old.includes("/") ? old.slice(0, old.lastIndexOf("/") + 1) : "";
+  $("rp-target").value = folder + path.split(/[\\/]/).pop();
+}));
+$("rp-form").addEventListener("submit", async (e) => {
+  if (e.submitter && e.submitter.value === "cancel") return;
+  e.preventDefault();
+  $("replace").close();
+  const res = await run("replace", { ...base(), path: replacing.path, new_file: $("rp-file").value.trim(),
+    target: $("rp-target").value.trim(), type: $("rp-type").value, description: $("rp-desc").value.trim(),
+    program: $("rp-prog").value.trim() });
+  if (take(res)) {
+    if (res.replaced && res.replaced.sheet) g.view.record.sheet = res.replaced.sheet;
+    draw();
+  }
+});
+
+// ---- Requests to the Content Producer ----
 async function requestScreen(box) {
   let v = g.view;
   const open = v.issues.filter((i) => i.resolution === "producer" && i.open.length);
@@ -1509,11 +999,11 @@ async function requestScreen(box) {
     try { v = g.view = await api("/api/request", { out: v.out, action: "draft" }); } catch (e) { showError(e.message); }
   }
   const files = open.reduce((n, i) => n + i.open.length, 0);
-  const contact = (v.record.contact || (v.producer && v.producer.contact) || "");
-  box.append(h("div", { class: "crumbs" }, btn("Back to Outstanding Issues", () => go("issues"))),
-    h("h1", {}, "Requests to the Content Producer"),
+  const contact = v.record.contact || (v.producer && v.producer.contact) || "";
+  box.append(crumbs(), h("h1", {}, "Requests to the Content Producer"),
     h("p", { class: "lead" }, open.length ? `Redelivery request for ${plural(files, "file")}, in plain language for the producer. Editable before sending.`
       : "No open requests to the content producer."));
+  if (!open.length && !v.request) return;
   const subject = `${subName(v)}: ${plural(files, "file")} to send again`;
   const text = h("textarea", { "aria-label": "The request" });
   text.value = v.request;
@@ -1521,20 +1011,23 @@ async function requestScreen(box) {
     try { g.view = await api("/api/request", { out: g.view.out, action, text: text.value }); showError(""); draw(); }
     catch (e) { showError(e.message); }
   };
-  const mail = `mailto:${encodeURIComponent(contact.match(/[^\s<>,;]+@[^\s<>,;]+/)?.[0] || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text.value)}`;
+  const address = (contact.match(/[^\s<>,;]+@[^\s<>,;]+/) || [""])[0];
   box.append(h("section", { class: "letter" },
     h("p", {}, h("b", {}, "To: "), contact || h("span", { class: "muted" }, "no contact recorded for this producer"),
       v.producer ? `, ${v.producer.name}` : ""),
     h("p", {}, h("b", {}, "Subject: "), subject), text,
     h("div", { class: "bar-row", style: "margin: 0" },
-      h("a", { class: "btn", href: mail, onclick: () => save("save") }, "Open in Email"),
+      h("a", { class: "btn", href: "#", onclick: (e) => {
+        e.preventDefault(); save("save");
+        window.location.href = `mailto:${encodeURIComponent(address)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text.value)}`;
+      } }, "Open in Email"),
       btn("Copy Text", async () => { try { await navigator.clipboard.writeText(text.value); $("g-status").textContent = "Copied."; } catch { text.select(); } }),
       btn("Save", () => save("save")),
       btn("Draft Again", async () => { text.value = ""; await save("draft"); }))));
   const rec = v.record, sent = open.length && open.every((i) => i.requested);
   const date = h("input", { type: "date", value: rec.remind_on || "", "aria-label": "Reminder date", class: "g-input", style: "width: auto" });
   box.append(h("section", { class: "followup" }, h("h2", {}, "Follow-Up Notice"),
-    h("p", {}, h("b", {}, "Status: "), sent ? `Awaiting producer, requested ${rec.requested_on || ""}` : open.length ? "Not yet sent" : "Nothing outstanding",
+    h("p", {}, h("b", {}, "Status: "), sent ? `Awaiting producer, requested ${day(rec.requested_on)}` : open.length ? "Not yet sent" : "Nothing outstanding",
       ". Packaging is paused for the digital objects these files belong to until replacements arrive; the rest can be packaged now."),
     open.length && !sent ? h("div", { class: "bar-row", style: "margin: 0" },
       btn("Mark as Sent", () => save("sent"), "btn primary"),
@@ -1544,113 +1037,128 @@ async function requestScreen(box) {
         try { g.view = await api("/api/request", { out: g.view.out, action: "remind", remind_on: date.value }); draw(); }
         catch (e) { showError(e.message); }
       })),
-    h("p", { class: "muted" }, "Recorded with the submission: the issues requested, the date, and the reminder. When replacements arrive, put them in the submission folder and check again.")));
+    h("p", { class: "muted" }, "When replacements arrive, record each one from Outstanding Issues (Replacement received...): it's copied in, the original set aside, and the rescan recorded in the history.")));
 }
 
-// Ready for Preservation
+// ---- Integrity: the submission against its baseline ----
+const KIND_NAMES = { changed: "Changed", renamed: "Renamed or moved", removed: "Removed", added: "Added", overwritten: "Overwritten" };
+const TYPE_NAMES = { capture: "Scanned or transferred again", modification: "Edited",
+  migration: "Converted to another format", normalization: "Normalized", "filename change": "Renamed or moved",
+  creation: "Made new", deletion: "Deleted", "metadata modification": "Metadata changed" };
+function integrityScreen(box) {
+  const v = g.view, integ = v.integrity;
+  box.append(crumbs(), h("h1", {}, "Integrity"),
+    h("p", { class: "lead" }, "The submission as it was first checked is its baseline. Every change since should be accounted for: made by SIPright, or described here, so each package's history is complete."));
+  if (!integ) { box.append(h("p", { class: "note" }, "There's no baseline yet: check the submission to set one.")); return; }
+  const m = integ.meta, unrec = integ.unrecorded;
+  box.append(h("section", { class: "base" },
+    h("p", {}, h("b", {}, "Baseline: "), `${local(m.set_at)}, set by ${m.set_by}`, m.note ? ` (${m.note})` : "",
+      m.reason ? `. Reason: ${m.reason}` : "", `. ${plural(m.files, "file")}, ${bytes(m.bytes)}.`),
+    h("p", { class: "muted" }, m.verified_at && m.verified_at !== m.set_at ? `Every file last read again and compared: ${local(m.verified_at)}.`
+      : "Every file hasn't been read again since the baseline was set. Do it once before packaging: quick checks trust sizes and dates, which corruption doesn't change."),
+    h("div", { class: "row" }, btn("Read Every File Again", () => recheck(true)))));
+  const cls = integ.overwritten ? "err" : unrec.length ? "warn" : "ok";
+  box.append(h("section", { class: `verdict ${cls}` }, h("h2", {},
+    integ.overwritten ? `${plural(integ.overwritten, "file")} overwritten: ${integ.overwritten === 1 ? "its" : "their"} original contents are gone`
+      : unrec.length ? `${plural(unrec.length, "change")} not recorded` : integ.total ? `All ${plural(integ.total, "change")} since the baseline accounted for` : "No changes since the baseline"),
+  h("p", {}, integ.overwritten ? "If this wasn't meant, restore the originals from a backup or from the files as they were sent, then check again."
+    : unrec.length ? "Say what was done to each, so the history is complete before packaging." : "Every difference from the baseline is explained by the history.")));
+  if (unrec.length) {
+    const inputs = {};
+    box.append(h("div", { class: "group fixlist changes" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Change"), h("th", {}, "File"), h("th", {}, "Seen"), h("th", {}, "What was done"))),
+      h("tbody", {}, unrec.map((c) => {
+        const type = h("select", { "aria-label": `What was done to ${c.new_path || c.path}` },
+          Object.entries(TYPE_NAMES).map(([k, l]) => h("option", { value: k, selected: k === c.suggested || null }, l)));
+        const desc = h("input", { placeholder: "What was done, in a sentence", "aria-label": "What was done" });
+        const prog = h("input", { placeholder: "Equipment or software", "aria-label": "Equipment or software" });
+        inputs[c.id] = { type, desc, prog };
+        return h("tr", { class: c.kind === "overwritten" ? "lost" : null }, h("td", { class: "what" }, KIND_NAMES[c.kind] || c.kind),
+          h("td", { class: "path" }, c.path || c.new_path, c.path && c.new_path && c.new_path !== c.path ? h("div", { class: "muted" }, `now ${c.new_path}`) : null),
+          h("td", {}, (c.observed || []).join("; "), c.kind === "overwritten" ? h("div", { class: "lost-note" }, "Its original's SHA-256, to find it in a backup: ", h("span", { class: "path" }, c.sha256)) : null),
+          h("td", { class: "rec" }, type, desc, prog));
+      })))),
+    h("div", { class: "applybar" }, btn(`Save ${plural(unrec.length, "Change")} to the History`, async () => {
+      const changes = Object.entries(inputs).map(([id, x]) => ({ id, type: x.type.value, description: x.desc.value.trim(), program: x.prog.value.trim() }));
+      if (take(await run("record", { ...base(), changes }))) draw();
+    }, "btn primary"), h("span", { class: "muted" }, "A change saved without a description is recorded as seen but not described.")));
+  }
+  const reason = h("input", { class: "g-input", placeholder: "Corrected submission received from the producer", "aria-label": "Why a new baseline" });
+  const form = h("div", { class: "rebase", hidden: true }, reason,
+    h("p", { class: "hint muted", style: "margin: 0" }, "The submission as it is now becomes the starting point. The old baseline is kept, and this is recorded."),
+    btn("Set the New Baseline", async () => {
+      if (!reason.value.trim()) return showError("Give a reason for a new baseline.");
+      if (take(await run("baseline", { ...base(), reason: reason.value.trim() }))) draw();
+    }, "btn primary"));
+  box.append(h("div", { class: "bar-row", style: "margin-top: 1rem" }, btn("Set a New Baseline...", () => { form.hidden = !form.hidden; }, "btn quiet")), form);
+}
+
+// ---- Digital objects, and packaging ----
 const FORM_NAMES = { zips: "A zip for each object (Merritt)", manifests: "A folder and manifest for each object (Merritt)",
   archivematica: "An Archivematica standard transfer for each object" };
-function readyScreen(box) {
+function objectsScreen(box) {
   const v = g.view, objs = v.objects.filter((o) => o.object_id);
   const ready = objs.filter((o) => o.status === "ready");
-  box.append(h("div", { class: "crumbs" }, btn("Back to Outstanding Issues", () => go("issues")),
-    h("span", {}, objs.length ? `${fmt(ready.length)} of ${plural(objs.length, "digital object")} ready` : "")),
-  h("h1", {}, "Ready for Preservation"),
-  h("p", { class: "lead" }, "Each digital object is packaged as soon as its own issues are closed. Objects on hold wait with the submission; the rest can go now."));
+  const fresh = ready.filter((o) => !o.packaged);
+  box.append(crumbs(), h("h1", {}, "Digital Objects"),
+    h("p", { class: "lead" }, "Each digital object is packaged as soon as its own issues are closed. Objects on hold wait with the submission; the rest can go now."));
   if (!v.record.sheet) {
-    box.append(h("p", { class: "note" }, "Packaging needs the producer's description spreadsheet, which names each digital object and its files. Start the submission again with it, or use the Expert View."));
-  } else {
-    const issueName = Object.fromEntries(v.issues.map((i) => [i.issue, issueTitle(i)]));
-    box.append(h("div", { class: "section-head" }, h("h2", {}, "Digital Objects"),
-      h("span", { class: "chip fix" }, `${fmt(ready.length)} ready`),
-      objs.length - ready.length ? h("span", { class: "chip producer" }, `${fmt(objs.length - ready.length)} on hold or not packageable`) : null),
-    h("div", { class: "group" }, h("table", {},
-      h("thead", {}, h("tr", {}, h("th", {}, "Digital object"), h("th", {}, "Files"), h("th", {}, "Status"))),
-      h("tbody", {}, objs.map((o) => h("tr", {},
-        h("td", {}, h("span", { class: "path" }, o.object_id), o.title ? h("div", { class: "muted" }, o.title) : null),
-        h("td", { class: "num" }, fmt(o.files.length)),
-        h("td", {}, o.status === "ready" ? h("span", { class: "badge ready" }, "Ready")
-          : o.status === "on hold" ? [h("span", { class: "badge hold" }, "On hold"), " ", o.issues.map((x) => issueName[x] || x).join("; ")]
-          : [h("span", { class: "badge problem" }, "Can't be packaged"), " ", o.problem])))))));
-    const form = h("select", { class: "profile-pick", style: "width: auto", "aria-label": "Package as" },
-      Object.entries(FORM_NAMES).map(([k, l]) => h("option", { value: k }, l)));
-    box.append(h("div", { class: "bar-row", style: "margin-top: 1rem" }, form,
-      btn(`Package ${plural(ready.length, "Ready Object")}`, async () => {
-        const res = await run("package", { folder: v.record.folder, out: v.out, sheet: v.record.sheet,
-          map_path: v.record.map || "", form: form.value });
-        if (res) { if (res.guided) g.view = res.guided; g.packaged = res; draw(); }
-      }, "btn primary")));
-    if (!ready.length) box.lastChild.querySelector("button").disabled = true;
-    const p = g.packaged; g.packaged = null;
-    if (p) box.append(h("section", { class: "verdict ok fresh" }, h("h2", {}, `${plural(p.made, "package")} made`),
-      h("p", {}, "Saved in ", h("span", { class: "path" }, p.out), " ",
-        btn("Show Folder", () => api("/api/reveal", { path: p.out }).catch((e) => showError(e.message)), "btn quiet"))));
+    box.append(h("p", { class: "note" }, "Packaging needs the producer's description spreadsheet, which names each digital object and its files. Start a new submission with it."));
+    decisionRecord(box, v, 0);
+    return;
   }
-  // The decision record: decisions, in words, and the changes made to files
-  const rows = [
-    ...v.decisions.map((d) => ({ when: d.when, what: `${ACTION_NAMES[d.action] || d.action}: ${issueTitleById(v, d.issue)}${d.action === "resolution" ? `, now ${RES_WORDS[d.resolution] || d.resolution}` : ""}`,
-      who: d.by, why: d.reason || d.detail })),
-    ...v.history.map((e) => ({ when: e.when, what: `${EVENT_NAMES[e.type] || e.type}${e.path ? `: ${e.path}` : ""}${e.path && e.new_path && e.new_path !== e.path ? ` → ${e.new_path}` : ""}`,
-      who: e.approved_by, why: e.detail })),
-  ].sort((a, b) => (b.when || "").localeCompare(a.when || ""));
-  box.append(h("div", { class: "section-head" }, h("h2", {}, "Decision Record")),
-    h("p", { class: "note" }, "Each decision, its author and its basis, recorded locally with the submission (decisions.csv). Actions on files are also written into each package as PREMIS events (history.csv)."),
-    rows.length ? h("div", { class: "group" }, h("table", {}, h("tbody", {}, rows.map((r) => h("tr", {},
-      h("td", { class: "num muted", style: "white-space: nowrap" }, local(r.when)), h("td", {}, r.what), h("td", {}, r.who || ""),
-      h("td", { class: "muted" }, r.why || "")))))) : h("p", { class: "muted" }, "No decisions yet."));
-}
-function issueTitleById(v, id) { const i = v.issues.find((x) => x.issue === id); return i ? issueTitle(i) : id; }
-
-// Expert View: the issues, with every resolution and decision open to change
-function issuesPanel(panel, r) {
-  const v = r.guided;
-  if (!v || !v.issues.length) { panel.append(h("p", { class: "note" }, "No outstanding issues.")); return; }
-  panel.append(h("p", { class: "note" }, `${plural(v.issues.filter((i) => i.open.length).length, "open issue")} of ${fmt(v.issues.length)}. Resolutions match the Guided View: changing one here changes it there. Every change is recorded in decisions.csv with the reviewer's name and reason. Kept in outstanding.csv in the results folder.`));
-  const act = async (i, action, extra) => {
-    try {
-      const nv = await api("/api/decide", { out: v.out, issue: i.issue, action, ...extra });
-      state.result.guided = nv; g.view = nv; showError(""); render();
-    } catch (e) { showError(e.message); }
+  const issueName = Object.fromEntries(v.issues.map((i) => [i.issue, issueTitle(i)]));
+  const packaged = objs.filter((o) => o.packaged).length;
+  box.append(h("div", { class: "chips" }, h("span", { class: "chip fix" }, `${fmt(fresh.length)} ready to package`),
+    objs.length - ready.length ? h("span", { class: "chip producer" }, `${fmt(objs.length - ready.length)} on hold or not packageable`) : null,
+    h("span", { class: "chip" }, `${fmt(packaged)} packaged`)),
+  ...(fresh.length < ready.length && fresh.length ? [h("p", { class: "note" }, "Packaging makes every ready object's package, including those packaged before, which are made again from the files as they are now.")] : []),
+  h("div", { class: "group" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {}, "Digital object"), h("th", {}, "Files"), h("th", {}, "Status"), h("th", {}, "Packaged"))),
+    h("tbody", {}, objs.map((o) => h("tr", {},
+      h("td", {}, h("span", { class: "path" }, o.object_id), o.title ? h("div", { class: "muted" }, o.title) : null),
+      h("td", { class: "num" }, fmt(o.files.length)),
+      h("td", {}, o.status === "ready" ? h("span", { class: "badge ready" }, o.packaged ? "Packaged" : "Ready")
+        : o.status === "on hold" ? [h("span", { class: "badge hold" }, "On hold"), " ", o.issues.map((x) => issueName[x] || x).join("; ")]
+          : [h("span", { class: "badge problem" }, "Can't be packaged"), " ", o.problem]),
+      h("td", { class: "muted" }, o.packaged ? `${day(o.packaged.when)}, ${o.packaged.package}` : "")))))));
+  const integ = v.integrity;
+  if (integ && integ.counts.unrecorded) box.append(h("p", { class: "error-box" },
+    `${plural(integ.counts.unrecorded, "change")} since the baseline ${integ.counts.unrecorded === 1 ? "isn't" : "aren't"} recorded. `,
+    "Describe them under Integrity before packaging, so each object's history is complete. ", btn("Review Integrity", () => go("integrity"), "btn quiet")));
+  const form = h("select", { class: "profile-pick", style: "width: auto", "aria-label": "Package as",
+    onchange: () => { url.hidden = form.value !== "manifests"; } },
+  Object.entries(FORM_NAMES).map(([k, l]) => h("option", { value: k }, l)));
+  const url = h("div", { class: "field", hidden: true, style: "margin: 0.6rem 0 0" }, h("label", { for: "base-url" }, "Web address the packages will be served from"),
+    h("p", { class: "hint" }, "For the manifests. Leave it empty to fill in later; a placeholder is used."),
+    h("input", { id: "base-url", class: "g-input", placeholder: "https://files.example.org/batch07/" }));
+  const pack = async (override = "") => {
+    const res = await run("package", { ...base(), form: form.value, base_url: $("base-url").value.trim(), override });
+    if (res) { take(res); g.packagedNow = res; draw(); }
   };
-  panel.append(...v.issues.map((i) => {
-    const reason = h("input", { placeholder: "Reason", "aria-label": "Reason", class: "g-input" });
-    const res = h("select", { "aria-label": "Resolution", class: "profile-pick", style: "width: auto" },
-      ["producer", "fix", "decision"].map((x) => h("option", { value: x, selected: x === i.resolution || null }, RES[x].title)));
-    const boxes = i.rows.map((row) => h("input", { type: "checkbox", value: row.file, "aria-label": row.file }));
-    const chosen = () => boxes.filter((b) => b.checked).map((b) => b.value);
-    const sev = { producer: "warn", fix: "", decision: "" }[i.resolution];
-    return h("details", { class: `group ${sev}` },
-      h("summary", {}, h("span", { class: "bar" }),
-        h("div", {}, h("h3", {}, issueTitle(i), i.open.length ? null : h("span", { class: "badge ready" }, "Resolved"),
-          i.requested ? h("span", { class: "badge req" }, "Requested") : null),
-          h("p", {}, `${RES[i.resolution].title} · ${i.issue} · rule: ${i.rule}`)),
-        h("span", { class: "n num" }, `${fmt(i.open.length)} of ${plural(i.files.length, "file")} open`)),
-      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}), h("th", {}, "File or object"), h("th", {}, "Measured"),
-        h("th", {}, "Expected"), h("th", {}, "Recommended"), h("th", {}, "Status"))),
-        h("tbody", {}, i.rows.map((row, n) => h("tr", {}, h("td", { class: "tick" }, boxes[n]),
-          h("td", { class: "path" }, row.file), h("td", { class: "path" }, row.found), h("td", {}, row.expected),
-          h("td", {}, row.recommended), h("td", {}, row.status, row.reason ? h("div", { class: "muted" }, `${row.decided_by}: ${row.reason}`) : null))))),
-      h("div", { class: "issue" },
-        h("div", { class: "decide-row" }, h("span", {}, "Change resolution to"), res, reason,
-          btn("Change Resolution", () => act(i, "resolution", { resolution: res.value, reason: reason.value.trim() }))),
-        h("div", { class: "decide-row" },
-          btn("Accept as Is, with Reason", () => act(i, "accept", { reason: reason.value.trim(), files: chosen() })),
-          i.resolution !== "producer" ? btn(i.resolution === "fix" ? "Approve the Fix" : "Take the Recommended Option",
-            () => act(i, "recommended", { reason: reason.value.trim(), files: chosen() })) : null,
-          btn("Split Ticked Files into a New Issue", () => act(i, "split", { reason: reason.value.trim(), files: chosen() })),
-          h("span", { class: "muted" }, "Tick files to act on some of them only."))));
-  }));
+  const go1 = btn(fresh.length || !ready.length ? `Package ${plural(fresh.length, "Ready Object")}` : "Package the Ready Objects Again", () => pack(), "btn primary");
+  if (!ready.length) go1.disabled = true;
+  box.append(h("div", { class: "bar-row", style: "margin-top: 1rem; margin-bottom: 0" }, form, go1), url);
+  const held = objs.filter((o) => o.status === "on hold");
+  if (held.length) {
+    const reason = h("input", { class: "g-input", placeholder: "Why package these before their issues are closed?", "aria-label": "Override reason" });
+    const panel = h("div", { class: "rebase", hidden: true }, reason,
+      h("p", { class: "hint muted", style: "margin: 0" }, `Packages the ${plural(held.length, "object")} on hold with ${held.length === 1 ? "its" : "their"} issues open. The reason is recorded with the submission.`),
+      btn("Package Held Objects Too", () => reason.value.trim() ? pack(reason.value.trim()) : showError("Give a reason for overriding the hold.")));
+    box.append(h("div", { class: "bar-row", style: "margin-top: 0.6rem" }, btn("Override hold with reason...", () => { panel.hidden = !panel.hidden; }, "btn quiet")), panel);
+  }
+  const p = g.packagedNow; g.packagedNow = null;
+  if (p) box.append(h("section", { class: "verdict ok fresh" }, h("h2", {}, `${plural(p.made, "package")} made`),
+    h("p", {}, "Saved in ", h("span", { class: "path" }, p.out), " ",
+      btn("Show Folder", () => api("/api/reveal", { path: p.out }).catch((e) => showError(e.message)), "btn quiet"))));
+  decisionRecord(box, v, 0);
 }
 
 // ---- start ----
 api("/api/defaults").then((d) => {
-  state.defaults = d;
-  setMode("guided"); draw();
+  state.defaults = d; state.profiles = d.profiles;
   $("version").textContent = `version ${d.version}, running on this computer`;
-  $("spec").value = d.spec; $("map").value = d.map;
-  showProfiles(d.profiles, d.profile);
-  $("profiles-dir").textContent = d.profiles_dir;
-  showProblems(d.profile_problems);
+  draw();
 }).catch((e) => showError(e.message));
 </script>
 </body>

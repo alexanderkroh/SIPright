@@ -45,15 +45,17 @@ FFmpeg's `ffprobe` reads audio and video properties; without it they're left bla
 sipright app
 ```
 
-opens a page, running on your own computer, where you pick a batch folder, its metadata
-sheet and the policy profile it's held to, and see whether it's ready: problems grouped by rule, files without metadata, duplicates,
-fixes to approve, every change since the batch's baseline and whether the history accounts
-for it, and packaging for Merritt. It writes the same CSVs as the commands below, so the two can be
-used together. Nothing leaves your computer, and nothing in the batch is changed unless you
-approve a fix. See [docs/app.md](docs/app.md), [docs/fix.md](docs/fix.md),
-[docs/baseline.md](docs/baseline.md) and [docs/profiles.md](docs/profiles.md).
+opens a page, running on your own computer, that takes a curator through a submission from
+receipt to packaging: its producer and standard, what's wrong and who resolves it (the
+producer, a safe fix, or a curatorial decision), the request to the producer, replacements as
+they arrive, every change since the submission's baseline, and packaging each digital object
+for Merritt or Archivematica once its issues are closed. It writes the same files as the
+commands below, so the two can be used together. Nothing leaves your computer, and nothing in
+the submission is changed unless you approve a fix or record a replacement. See
+[docs/app.md](docs/app.md), [docs/resolutions.md](docs/resolutions.md) and
+[docs/profiles.md](docs/profiles.md).
 
-![The app after checking a sample batch: a verdict saying 13 errors and 17 metadata problems to fix, and problems grouped by rule, with one file opened to show what was read from it](docs/images/app.png)
+![A submission in the app: where it stands, with its issues, request to the producer, integrity, digital objects and standard](docs/images/app.png)
 
 ## Policy profiles
 
