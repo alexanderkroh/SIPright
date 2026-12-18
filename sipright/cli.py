@@ -8,7 +8,7 @@ step can be checked, and corrected by hand, before the next.
     sipright match inventory.csv --metadata sheet.xlsx --map profiles/meap/map.yaml
     sipright apply FOLDER duplicates.csv [--do] [--delete]
     sipright package FOLDER --metadata sheet.xlsx --map profiles/meap/map.yaml -o packages/
-        [--as manifests] [--base-url https://server/packages/]
+        [--as manifests|archivematica] [--base-url https://server/packages/]
     sipright fix FOLDER --inventory inventory.csv --spec spec.yaml [--metadata --map]
     sipright fix FOLDER --apply fixes.csv [--metadata --map] [--do]
     sipright baseline set inventory.csv [--note ...]   then later:
@@ -85,7 +85,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--log", type=Path, help="where to write the log (default: next to the CSV)")
 
     p = sub.add_parser(
-        "package", help="objects for Merritt: zips, or object manifests, with METS and MODS"
+        "package",
+        help="objects for Merritt (zips, or object manifests, with METS and MODS), or as "
+        "Archivematica transfers",
     )
     p.add_argument("folder", type=Path)
     p.add_argument("--metadata", type=Path, required=True)
@@ -99,10 +101,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--as",
         dest="form",
-        choices=["zips", "manifests"],
+        choices=["zips", "manifests", "archivematica"],
         default="zips",
         help="zips (default), or a folder and object manifest per object, so Merritt checks "
-        "every file's checksum on ingest",
+        "every file's checksum on ingest; or archivematica: a standard transfer per object, "
+        "with Dublin Core, checksums and the history as PREMIS for Archivematica to import",
     )
 
     p = sub.add_parser(
