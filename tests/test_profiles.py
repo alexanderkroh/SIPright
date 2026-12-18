@@ -29,7 +29,7 @@ def test_the_built_in_profile(own_profiles):
     assert set(found) == {"meap", "fadgi"}
     assert all(p.builtin for p in found.values())
     meap = found["meap"]
-    assert meap.builtin and meap.id == "meap" and meap.version == "1" and meap.map
+    assert meap.builtin and meap.id == "meap" and meap.version == "2" and meap.map
     assert "MEAP" in meap.name and meap.checksum == profiles.checksum(meap.path)
     assert profiles.find("meap").path == meap.path == profiles.find(meap.name.upper()).path
     with pytest.raises(ValueError, match="no profile called"):

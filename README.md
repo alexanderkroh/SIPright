@@ -100,6 +100,28 @@ contents changed since the inventory, or to reach outside the folder.
 The next inventory is fast: `--previous batch07/inventory.csv` reuses the checksums of every
 file whose size and date haven't changed.
 
+## Outstanding issues, and who resolves them
+
+Once a submission is checked, `outstanding` groups what was found into issues (one rule,
+every file it applies to) and gives each one way to be resolved: a **request to the content
+producer**, when only they can supply a better file; a **safe fix**; or a **curatorial
+decision**, with a recommended option.
+
+```sh
+sipright producer add ucla-meap --name "UCLA MEAP" --contact meap@example.org   # once
+sipright check batch07/inventory.csv --profile meap -o batch07/issues.csv --producer ucla-meap
+sipright fix "/Volumes/Projects/Batch 07" --inventory batch07/inventory.csv --profile meap
+sipright outstanding batch07                                  # writes batch07/outstanding.csv
+sipright request batch07                                      # drafts batch07/request.md
+sipright request batch07 --sent --remind-on 2027-01-15        # once you've sent it
+sipright decide duplicate-1 --dir batch07 --recommended
+sipright decide image-dpi --dir batch07 --accept --reason "the only copy that survives"
+```
+
+While an issue is open, `package` holds the digital objects it touches and packages the
+rest. Every decision, with who and why, is kept in `decisions.csv`. See
+[docs/resolutions.md](docs/resolutions.md) and [docs/producers.md](docs/producers.md).
+
 ## Packaging for a repository
 
 ```sh

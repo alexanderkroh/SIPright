@@ -9,7 +9,7 @@
 # the rules it started with. Raise `version` whenever you change a rule, so the app can say
 # which version a batch was checked against; it notices a change even if you forget.
 name: MEAP digitization (example)
-version: 1
+version: 2
 description: >-
   Written from the Modern Endangered Archives Program's guides for grantees (Digital Projects
   Guide 2025, the image, audio and video digitization guides with the 2026 FFV1 update, the
