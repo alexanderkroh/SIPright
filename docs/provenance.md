@@ -84,3 +84,16 @@ producer requests kept local rather than as PREMIS events, producers as a contro
 IDs, the terms *digital object*, *submission* and *batch*, and a *hold* applying per object.
 They're listed in [resolutions](resolutions.md#where-these-decisions-came-from). The code,
 the issue IDs, and the default request sentences are Claude's, implementing that spec.
+
+## The guided interface in the app, December 2026
+
+The screens follow the design Alex reviewed and revised: Overview; New Submission in four
+steps (producer, submission standard, files and description, reviewer); Outstanding Issues
+in three sections, *Requests to the Content Producer*, *Safely Fix Now* and *Curatorial
+Decisions Needed*; the request as an editable letter with a *Follow-Up Notice* and *Add a
+reminder*; *Ready for Preservation* with the Decision Record; and an Expert View in which
+experts can also change an issue's resolution and override a hold with a reason. The
+wording of headings and labels is Alex's, declarative rather than conversational. The
+implementation is Claude's, including two choices made in building it: a *Mark as Sent*
+button in place of the design's *Send*, since SIPright never sends email, and the request
+drafted as a plain letter signed by the reviewer.

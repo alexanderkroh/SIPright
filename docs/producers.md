@@ -50,9 +50,11 @@ In the results folder:
 
 ## request
 
-Writes `request.md`: one section for each open producer issue, headed by its request
-sentence (the rule's `ask` in the profile), with the reason and every file it applies to, and
-the issue's ID for reference. It goes to the submission's contact, or the producer's.
+Writes `request.md`: a plain letter to the producer, addressed to the submission's contact or
+the producer's, with one numbered request for each open producer issue: its request sentence
+(the rule's `ask` in the profile), every file it applies to, and what was received. It is
+signed by the reviewer, and ends with the issues' IDs as references. Edit it before sending;
+in the app, it's edited on the page.
 
 SIPright never sends email. Send the request yourself, then run `request --sent` to record
 that it went: a `request sent` row in `decisions.csv` for each issue, the files' status

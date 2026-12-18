@@ -15,6 +15,7 @@
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html { font: 15px/1.5 var(--sans); color: var(--ink); background: var(--page); }
   body { margin: 0; }
   button, input, select { font: inherit; color: inherit; }
@@ -196,14 +197,118 @@
               border-top: 1px solid var(--line); align-items: center; }
   .dlg-foot .btn.primary { width: auto; }
 
+  /* The guided screens */
+  .top { justify-content: space-between; align-items: center; }
+  .top .who { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+  .top .ctx { color: var(--slate); font-size: 0.85rem; white-space: nowrap; overflow: hidden;
+              text-overflow: ellipsis; }
+  .top .btn { font-size: 0.85rem; padding: 0.3rem 0.7rem; }
+  body[data-mode="guided"] .layout { display: none; }
+  body[data-mode="expert"] #guided { display: none; }
+  .g-wrap { max-width: 62rem; margin: 0 auto; padding: 1.75rem 1.5rem 4rem; }
+  .g-wrap h1 { font-size: 1.6rem; margin: 0 0 0.35rem; letter-spacing: -0.01em; }
+  .g-wrap h2 { font-size: 1.15rem; margin: 0; }
+  .lead { color: var(--slate); margin: 0 0 1.25rem; max-width: 46rem; }
+  .crumbs { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; font-size: 0.86rem;
+            color: var(--slate); margin-bottom: 0.9rem; }
+  .crumbs .btn { font-size: 0.82rem; padding: 0.2rem 0.6rem; }
+  .bar-row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; margin: 0 0 1.5rem; }
+  .bar-row .btn.primary { width: auto; padding-inline: 1.2rem; }
+  .chips { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0 0 1.5rem; }
+  .chip { border-radius: 999px; padding: 0.2rem 0.75rem; font-size: 0.86rem; background: var(--soft); }
+  .chip.producer { background: var(--warn-bg); color: var(--warn); }
+  .chip.fix { background: var(--ok-bg); color: var(--ok); }
+  .chip.decision { background: #e5ecf5; color: var(--act); }
+  .res { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+         margin-bottom: 1.25rem; overflow: hidden; border-top: 5px solid var(--slate); }
+  .res.producer { border-top-color: var(--warn); }
+  .res.fix { border-top-color: var(--ok); }
+  .res.decision { border-top-color: var(--act); }
+  .res-head { display: flex; justify-content: space-between; gap: 1rem; align-items: center;
+              padding: 0.9rem 1.1rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .res-head p { margin: 0.15rem 0 0; color: var(--slate); font-size: 0.88rem; }
+  .res-head .btn.primary { width: auto; padding-inline: 1.1rem; }
+  .issue { padding: 0.85rem 1.1rem; display: grid; gap: 0.35rem; }
+  .issue + .issue { border-top: 1px solid #edf0f1; }
+  .issue h3 { margin: 0; font-size: 0.98rem; }
+  .issue .ask { margin: 0; }
+  .issue .why { margin: 0; color: var(--slate); font-size: 0.88rem; }
+  .issue .files { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap;
+                  gap: 0.2rem 0.9rem; }
+  .issue .files li { font-family: var(--mono); font-size: 0.8rem; color: var(--slate); }
+  .issue .meta { font-size: 0.8rem; color: var(--slate); }
+  .issue .opts { display: grid; gap: 0.15rem; margin-top: 0.2rem; }
+  .issue .opts label { display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.92rem; }
+  .issue .opts input[type=radio] { accent-color: var(--act); }
+  .issue .decide-row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  .issue .decide-row input { flex: 1; min-width: 14rem; padding: 0.35rem 0.5rem;
+                             border: 1px solid var(--line); border-radius: 4px; }
+  .badge { display: inline-block; font-size: 0.75rem; border-radius: 3px; padding: 0 0.4rem;
+           background: var(--soft); color: var(--slate); margin-left: 0.4rem; font-weight: 500; }
+  .badge.req { background: var(--warn-bg); color: var(--warn); }
+  .badge.ready { background: var(--ok-bg); color: var(--ok); }
+  .badge.hold { background: var(--warn-bg); color: var(--warn); }
+  .badge.problem { background: var(--err-bg); color: var(--err); }
+  .done-list { font-size: 0.88rem; }
+  .done-list summary { cursor: pointer; color: var(--slate); padding: 0.4rem 0; }
+  .steps { display: grid; gap: 0.75rem; }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+          padding: 1rem 1.2rem; }
+  .step.done, .step.later { padding-block: 0.75rem; }
+  .step.later { color: var(--slate); background: transparent; border-style: dashed; }
+  .step-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+  .step-head h2 { font-size: 1.02rem; }
+  .step-head p { margin: 0.15rem 0 0; font-size: 0.88rem; color: var(--slate); }
+  .step .body { margin-top: 0.9rem; }
+  .cards { display: grid; gap: 0.5rem; }
+  .card { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.7rem;
+          border: 1px solid var(--line); border-radius: 6px; padding: 0.7rem 0.9rem; cursor: pointer;
+          align-items: baseline; }
+  .card:has(input:checked) { border-color: var(--act); box-shadow: inset 0 0 0 1px var(--act); }
+  .card input { accent-color: var(--act); }
+  .card b { font-weight: 600; }
+  .card span { grid-column: 2; font-size: 0.86rem; color: var(--slate); }
+  .inline-form { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+                 margin-top: 0.6rem; }
+  .inline-form input, .g-input { padding: 0.45rem 0.55rem; border: 1px solid var(--line);
+                                 border-radius: 4px; width: 100%; }
+  .step-foot { display: flex; justify-content: space-between; gap: 0.5rem; margin-top: 1rem; }
+  .step-foot .btn.primary { width: auto; padding-inline: 1.2rem; }
+  .letter { display: grid; gap: 0.5rem; background: var(--panel); border: 1px solid var(--line);
+            border-radius: 6px; padding: 1rem 1.2rem; margin-bottom: 1rem; }
+  .letter p { margin: 0; }
+  .letter a.btn { text-decoration: none; color: inherit; }
+  .letter textarea { font: inherit; font-size: 0.92rem; line-height: 1.55; min-height: 24rem;
+                     padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: 4px;
+                     resize: vertical; width: 100%; }
+  .followup { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+              padding: 1rem 1.2rem; display: grid; gap: 0.6rem; }
+  .followup p { margin: 0; }
+  .g-progress { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
+                padding: 0.6rem 1.5rem; font-size: 0.86rem; }
+  .g-progress pre { font-family: var(--mono); font-size: 0.76rem; max-height: 7rem; overflow: auto;
+                    margin: 0.3rem 0 0; white-space: pre-wrap; color: var(--slate); }
+  .rowlink { cursor: pointer; }
+  .rowlink:hover td { background: #f7f9f9; }
+  .rowlink td:first-child button { all: unset; cursor: pointer; color: var(--act); font-weight: 600; }
+  .rowlink td:first-child button:focus-visible { outline: 3px solid var(--act); }
+
   @media (prefers-reduced-motion: no-preference) {
     .verdict.fresh { animation: stamp 260ms ease-out; }
     @keyframes stamp { from { opacity: 0; transform: translateX(-6px); } }
   }
 </style>
 </head>
-<body>
-<header class="top"><b>SIPright</b><span id="version"></span></header>
+<body data-mode="guided">
+<header class="top"><div class="who"><b>SIPright</b><span class="ctx" id="ctx"></span>
+  <span id="version" class="ctx"></span></div>
+  <button class="btn" type="button" id="mode">Expert View</button></header>
+
+<main id="guided"><div class="g-wrap" id="g-screen"></div>
+  <div class="g-progress" id="g-progress" hidden><span id="g-status"></span>
+    <div class="error-box" id="g-error" role="alert" hidden></div>
+    <pre id="g-log" aria-live="polite"></pre></div>
+</main>
 
 <div class="layout">
   <form class="slip" id="slip" autocomplete="off">
@@ -325,7 +430,7 @@
 "use strict";
 const TOKEN = "__TOKEN__";
 const $ = (id) => document.getElementById(id);
-const state = { defaults: {}, result: null, tab: "problems", severity: "all", query: "",
+const state = { defaults: {}, result: null, tab: "issues", severity: "all", query: "",
                 pkg: null, outTouched: false };
 
 // Every value from disk goes in as text, never as HTML.
@@ -363,7 +468,10 @@ async function api(path, body) {
   return data;
 }
 
-function showError(msg) { const e = $("error"); e.textContent = msg; e.hidden = !msg; }
+function showError(msg) {
+  for (const id of ["error", "g-error"]) { const e = $(id); e.textContent = msg; e.hidden = !msg; }
+  if (msg && document.body.dataset.mode === "guided") $("g-progress").hidden = false;
+}
 
 // ---- choosing folders and files ----
 const picker = { target: null, want: "", folder: true, path: "" };
@@ -374,6 +482,9 @@ const PICKS = {
   map: { title: "Choose the column map", want: "config" },
   out: { title: "Choose where to save results", folder: true },
   "rp-file": { title: "Choose the new file", want: "any" },
+  "g-folder": { title: "Choose the submission folder", folder: true },
+  "g-sheet": { title: "Choose the description spreadsheet", want: "sheet" },
+  "g-out": { title: "Choose where to save results", folder: true },
 };
 async function openPicker(target) {
   const p = PICKS[target];
@@ -413,6 +524,10 @@ function choose(path) {
     $("rp-target").value = folder + path.split(/[\\/]/).pop();
   }
   if (picker.target === "folder") suggestOut();
+  if (picker.target === "g-folder" && !$("g-out").value.trim()) {
+    const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop(), sep = state.defaults.home.includes("\\") ? "\\" : "/";
+    $("g-out").value = `${state.defaults.out_base}${sep}${name}`; showEnd($("g-out"));
+  }
   if (picker.target === "out") state.outTouched = true;
   $("picker").close();
 }
@@ -440,22 +555,24 @@ async function run(kind, body) {
   const verb = { check: body && body.full ? "Reading every file" : "Checking", package: "Packaging",
     fixes: "Finding fixes", apply: "Applying fixes", record: "Recording", baseline: "Setting the baseline",
     replace: "Replacing" }[kind];
-  $("progress").hidden = false; $("log").textContent = "";
-  $("status").textContent = `${verb} ...`;
+  const say = (t) => { $("status").textContent = t; $("g-status").textContent = t; };
+  const log = (t) => { for (const id of ["log", "g-log"]) { $(id).textContent = t; $(id).scrollTop = $(id).scrollHeight; } };
+  $("progress").hidden = false; $("g-progress").hidden = document.body.dataset.mode !== "guided";
+  log(""); say(`${verb} ...`);
   try {
     let job = await api(`/api/run/${kind}`, body);
     while (job.status === "running") {
       await new Promise((r) => setTimeout(r, 700));
       job = await api(`/api/jobs/${job.id}`);
-      $("log").textContent = job.log.join("\n");
-      $("log").scrollTop = $("log").scrollHeight;
-      $("status").textContent = `${verb} ... ${job.seconds}s`;
+      log(job.log.join("\n"));
+      say(`${verb} ... ${job.seconds}s`);
     }
     if (job.status === "failed") throw new Error(job.error);
-    $("status").textContent = `Finished in ${job.seconds}s`;
+    say(`Finished in ${job.seconds}s`);
+    if (document.body.dataset.mode === "guided") setTimeout(() => { if (!$("g-error").textContent) $("g-progress").hidden = true; }, 1500);
     refreshProfiles();  // a profile may have been edited meanwhile: keep its version current
     return job.result;
-  } catch (e) { showError(e.message); $("status").textContent = "Stopped"; return null; }
+  } catch (e) { showError(e.message); say("Stopped"); return null; }
   finally { $("run").disabled = false; actions.forEach((b) => { b.disabled = false; }); }
 }
 
@@ -553,7 +670,9 @@ function render() {
         "Show folder"))));
   rep.append(rulesSection(r));
 
+  const open = r.guided ? r.guided.issues.filter((i) => i.open.length).length : null;
   const tabs = [
+    ["issues", "Issues", open],
     ["problems", "Problems", r.issues_total],
     ["metadata", "Metadata", r.matched ? meta : null],
     ["duplicates", "Duplicates", r.duplicate_groups],
@@ -570,7 +689,7 @@ function render() {
   rep.append(bar);
   const panel = h("div", { role: "tabpanel" });
   rep.append(panel);
-  ({ problems, metadata, duplicates, fixes: fixesPanel, changes: changesPanel,
+  ({ issues: issuesPanel, problems, metadata, duplicates, fixes: fixesPanel, changes: changesPanel,
      history: historyPanel, package: packagePanel })[state.tab](panel, r);
 }
 
@@ -964,6 +1083,17 @@ function historyPanel(panel, r) {
         h("span", { class: "muted" }, `(${e.program}, approved by ${e.approved_by})`))))))));
 }
 
+// Objects on hold, and the expert's override
+function holdNote(r) {
+  const held = r.guided ? r.guided.objects.filter((o) => o.status === "on hold") : [];
+  const ready = r.guided ? r.guided.objects.filter((o) => o.status === "ready") : [];
+  return h("div", { class: "field" }, h("label", { for: "override" }, "Override hold with reason"),
+    h("p", { class: "hint" }, held.length
+      ? `On hold: ${plural(held.length, "digital object")} with open issues (${held.map((o) => o.object_id).join(", ")}). Ready: ${plural(ready.length, "object")}, which can be packaged now. An override packages held objects with their issues open; the reason is recorded with the submission and shown in both views.`
+      : "Nothing is on hold. Objects with open issues are held back from packaging; an override, with a reason, packages them anyway."),
+    h("div", { class: "pick" }, h("input", { id: "override", placeholder: "Leave empty to package only the ready objects" })));
+}
+
 function packagePanel(panel, r) {
   const sheet = $("sheet").value.trim(), map = r.rules.map;
   if (!sheet || !map) {
@@ -979,7 +1109,9 @@ function packagePanel(panel, r) {
     e.preventDefault();
     const as = form.querySelector("input[name=as]:checked").value;
     const result = await run("package", { folder: r.folder, out: r.out, sheet, map_path: map,
-      form: as, base_url: form.querySelector("#base").value.trim() });
+      form: as, base_url: form.querySelector("#base").value.trim(),
+      override: form.querySelector("#override").value.trim() });
+    if (result && result.guided) { r.guided = result.guided; g.view = result.guided; }
     if (result) { state.pkg = result; state.pkgFresh = true; render(); }
   } },
     h("p", { class: "note" }, "Makes each object ready for the Merritt repository: its files with METS, MODS from the sheet, and Merritt's own description file. Rows with a problem are listed, not packaged."),
@@ -988,10 +1120,14 @@ function packagePanel(panel, r) {
         "A zip for each object", h("span", {}, "One file per object, simplest to move and upload.")),
       h("label", { class: "choice" }, h("input", { type: "radio", name: "as", value: "manifests" }),
         "A folder and manifest for each object",
-        h("span", {}, "Merritt checks every file's checksum as it arrives. The files must be put on a web server one by one."))),
+        h("span", {}, "Merritt checks every file's checksum as it arrives. The files must be put on a web server one by one.")),
+      h("label", { class: "choice" }, h("input", { type: "radio", name: "as", value: "archivematica" }),
+        "An Archivematica standard transfer for each object",
+        h("span", {}, "metadata.csv, checksum.sha256 and premis.xml with the files, for a transfer source."))),
     h("div", { class: "field" }, h("label", { for: "base" }, "Web address the packages will be served from"),
       h("p", { class: "hint" }, "For the manifests. Leave it empty to fill in later; a placeholder is used."),
       h("div", { class: "pick" }, h("input", { id: "base", placeholder: "https://files.example.org/batch07/" }))),
+    holdNote(r),
     h("button", { class: "btn primary act", id: "make", type: "submit" }, "Make packages"));
   panel.append(form);
   const p = state.pkg;
@@ -1011,9 +1147,505 @@ function packagePanel(panel, r) {
       h("td", { style: x.problem ? "color: var(--err)" : null }, x.problem || x.note)))))));
 }
 
+// ---- the guided screens ----
+// Overview, New Submission, Outstanding Issues, Requests to the Content Producer, Ready for
+// Preservation. They read and write the same files as the Expert View and the command line.
+const g = { screen: "overview", step: 1, view: null, form: {}, producers: [], subs: [] };
+const RES = {
+  producer: { title: "Requests to the Content Producer", chip: "producer request",
+    note: "Not fixable after capture. Replacement files required from the producer." },
+  fix: { title: "Safely Fix Now", chip: "safe fix",
+    note: "No captured content changes. Each fix is verified and recorded." },
+  decision: { title: "Curatorial Decisions Needed", chip: "curatorial decision",
+    note: "Recommended option preselected." },
+};
+const ACTION_NAMES = { resolution: "Resolution changed", accept: "Accepted as is",
+  recommended: "Recommended option taken", split: "Issue split", "request sent": "Requested from the producer",
+  override: "Hold overridden" };
+const RES_WORDS = { producer: "a request to the content producer", fix: "a safe fix",
+  decision: "a curatorial decision" };
+
+function setMode(mode) {
+  document.body.dataset.mode = mode;
+  $("mode").textContent = mode === "guided" ? "Expert View" : "Guided View";
+  showError("");
+  showContext();
+}
+function showContext() {
+  const v = g.view, bits = [];
+  if (v && document.body.dataset.mode === "guided" && g.screen !== "overview" && g.screen !== "new") {
+    bits.push(subName(v));
+    if (v.producer) bits.push(v.producer.name);
+    if (v.standard) bits.push(v.standard);
+  }
+  $("ctx").textContent = bits.length ? bits.join(" · ") : "";
+  $("version").hidden = !!bits.length;
+}
+const subName = (v) => (v.record.folder || v.out).replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+
+$("mode").addEventListener("click", async () => {
+  if (document.body.dataset.mode === "guided") {
+    setMode("expert");
+    const v = g.view;
+    if (!v) return;
+    $("folder").value = v.record.folder || ""; $("sheet").value = v.record.sheet || "";
+    $("out").value = v.out; state.outTouched = true;
+    ["folder", "sheet", "out"].forEach((id) => showEnd($(id)));
+    state.tab = "issues";
+    if (state.result && state.result.guided && state.result.guided.out === v.out) {
+      state.result.guided = v; render();  // the report this submission already has
+    } else {  // the report for this submission: checked again, which is quick
+      const res = await run("check", { folder: v.record.folder, out: v.out, spec: v.record.spec || "",
+        sheet: v.record.sheet || "", map_path: v.record.map || "" });
+      if (res) { state.result = res; state.fresh = true; render(); }
+    }
+  } else {
+    setMode("guided");
+    if (state.result && state.result.guided) { g.view = state.result.guided; g.screen = "issues"; }
+    draw();
+  }
+});
+
+function draw() {
+  const box = $("g-screen"); box.replaceChildren();
+  ({ overview, new: newSubmission, issues: outstanding, request: requestScreen,
+     ready: readyScreen })[g.screen](box);
+  showContext();
+  window.scrollTo(0, 0);
+}
+function go(screen) { g.screen = screen; showError(""); draw(); }
+function fromResult(res) {
+  if (!res) return false;
+  state.result = res.check || res; state.fixes = null;
+  g.view = state.result.guided || g.view;
+  return true;
+}
+const btn = (label, onclick, cls = "btn") => h("button", { class: `${cls} act`, type: "button", onclick }, label);
+
+// Overview
+async function overview(box) {
+  box.append(h("h1", {}, "Overview"),
+    h("p", { class: "lead" }, "Start a check on a new submission, or open a submission in progress to continue."),
+    h("div", { class: "bar-row" },
+      btn("New Submission", () => { g.step = 1; g.form = { reviewer: state.defaults.reviewer || "" }; go("new"); }, "btn primary"),
+      btn("Show My Profiles Folder", () => api("/api/profiles/reveal", {}).catch((e) => showError(e.message)))));
+  const list = h("div");
+  box.append(h("h2", {}, "Submissions in Progress"), list);
+  try { g.subs = (await api("/api/submissions")).submissions; } catch (e) { showError(e.message); }
+  if (!g.subs.length) {
+    list.append(h("p", { class: "note", style: "margin-top: 0.6rem" }, "None yet. A submission appears here once it has been checked."));
+    return;
+  }
+  list.append(h("div", { class: "group", style: "margin-top: 0.6rem" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {}, "Submission"), h("th", {}, "From"), h("th", {}, "Standard"),
+      h("th", {}, "Status"), h("th", {}, "Checked"))),
+    h("tbody", {}, g.subs.map((x) => h("tr", { class: "rowlink", onclick: () => openSubmission(x.out) },
+      h("td", {}, h("button", { type: "button" }, x.name)), h("td", {}, x.producer || "—"),
+      h("td", {}, x.standard || "—"), h("td", {}, statusWords(x.status)),
+      h("td", { class: "num muted" }, local(x.checked_at))))))));
+}
+const statusWords = (s) => ({ "issues open": "Issues open", "waiting on producer": "Awaiting producer",
+  ready: "Ready for preservation" })[s] || s || "—";
+async function openSubmission(out) {
+  try { g.view = await api(`/api/guided?out=${encodeURIComponent(out)}`); state.result = null; go("issues"); }
+  catch (e) { showError(e.message); }
+}
+
+// New Submission: producer, standard, files, reviewer
+const STEPS = [
+  ["Producer", "Who sent the submission."],
+  ["Submission Standard", "Choose the standard to evaluate files against. SIPright checks the entire submission and creates the preservation metadata to go with it."],
+  ["Files and Description", "Submission folder and the producer's description spreadsheet, if supplied."],
+  ["Reviewer", "Name recorded with every approval and decision."],
+];
+async function newSubmission(box) {
+  try { g.producers = (await api("/api/producers")).producers; } catch (e) { showError(e.message); }
+  const f = g.form;
+  box.append(h("div", { class: "crumbs" }, btn("Overview", () => go("overview")),
+    h("span", {}, `New Submission · Step ${g.step} of 4`)), h("h1", {}, "New Submission"),
+  h("p", { class: "lead" }, "Four steps, then the whole submission is checked."));
+  const steps = h("div", { class: "steps" });
+  box.append(steps);
+  STEPS.forEach(([title, note], i) => {
+    const n = i + 1;
+    if (n < g.step) {
+      steps.append(h("section", { class: "step done" }, h("div", { class: "step-head" },
+        h("div", {}, h("h2", {}, `${n} · ${title}`), h("p", {}, summary(n))),
+        h("button", { class: "btn quiet", type: "button", onclick: () => { g.step = n; draw(); } }, "Change"))));
+    } else if (n > g.step) {
+      steps.append(h("section", { class: "step later" }, h("div", { class: "step-head" },
+        h("div", {}, h("h2", {}, `${n} · ${title}`), h("p", {}, note)))));
+    } else {
+      const body = h("div", { class: "body" });
+      steps.append(h("section", { class: "step" }, h("div", { class: "step-head" },
+        h("div", {}, h("h2", {}, `${n} · ${title}`), h("p", {}, note))), body));
+      [stepProducer, stepStandard, stepFiles, stepReviewer][i](body, f);
+    }
+  });
+}
+function summary(n) {
+  const f = g.form;
+  if (n === 1) {
+    const p = g.producers.find((x) => x.id === f.producer);
+    return p ? [p.name, f.origin, p.contact && `Contact: ${p.contact}`].filter(Boolean).join(" · ") : "Not recorded";
+  }
+  if (n === 2) { const p = (state.profiles || []).find((x) => x.path === f.profile); return p ? `${p.name}, version ${p.version}` : ""; }
+  if (n === 3) return [f.folder, f.sheet || "No description spreadsheet"].join(" · ");
+  return f.reviewer;
+}
+function foot(back, next, label = "Continue") {
+  return h("div", { class: "step-foot" },
+    back ? h("button", { class: "btn", type: "button", onclick: () => { g.step--; draw(); } }, "Back") : h("span"),
+    h("button", { class: "btn primary act", type: "button", onclick: next }, label));
+}
+function stepProducer(body, f) {
+  const cards = h("div", { class: "cards" }, g.producers.map((p) =>
+    h("label", { class: "card" }, h("input", { type: "radio", name: "producer", value: p.id,
+      checked: f.producer === p.id || null, onchange: () => { f.producer = p.id; } }),
+    h("b", {}, p.name), h("span", {}, [p.id, p.contact].filter(Boolean).join(" · ")))));
+  if (!g.producers.length) cards.append(h("p", { class: "muted" }, "No producers yet. Add the first one."));
+  const id = h("input", { placeholder: "ID, like coast-archive", "aria-label": "Producer ID" });
+  const name = h("input", { placeholder: "Preferred name", "aria-label": "Preferred name" });
+  const contact = h("input", { placeholder: "Contact (name, email)", "aria-label": "Contact" });
+  const add = h("details", { open: !g.producers.length || null },
+    h("summary", { class: "btn quiet", style: "display: inline-block; margin-top: 0.5rem" }, "Add a producer"),
+    h("p", { class: "hint muted", style: "margin: 0.3rem 0 0" }, "IDs are permanent and never reused, so a producer's submissions can be followed whatever name they arrive under."),
+    h("div", { class: "inline-form" }, id, name, contact,
+      btn("Add", async () => {
+        try {
+          const p = await api("/api/producers", { id: id.value.trim(), name: name.value.trim(), contact: contact.value.trim() });
+          f.producer = p.id; showError(""); draw();
+        } catch (e) { showError(e.message); }
+      })));
+  const origin = h("input", { class: "g-input", value: f.origin || "", placeholder: "Digitized from originals, delivered on drive 7",
+    "aria-label": "Where it came from", oninput: (e) => { f.origin = e.target.value; } });
+  body.append(cards, add, h("div", { class: "field", style: "margin-top: 0.9rem" },
+    h("label", {}, "Where it came from"), h("p", { class: "hint" }, "Optional."), origin),
+  foot(false, () => {
+    if (!f.producer) return showError("Choose the producer, or add one.");
+    showError(""); g.step = 2; draw();
+  }));
+}
+function stepStandard(body, f) {
+  const list = state.profiles || [];
+  f.profile = f.profile || (list[0] && list[0].path);
+  body.append(h("div", { class: "cards" }, list.map((p) => h("label", { class: "card" },
+    h("input", { type: "radio", name: "standard", value: p.path, checked: f.profile === p.path || null,
+      onchange: () => { f.profile = p.path; } }),
+    h("b", {}, `${p.name}, version ${p.version}`),
+    h("span", {}, p.description || ""), p.based_on ? h("span", {}, `Based on ${p.based_on}.`) : null))),
+  h("p", { class: "hint", style: "margin-top: 0.6rem" }, "The standard is pinned to the submission at its first check, so it is always held to the rules it started with."),
+  foot(true, () => {
+    if (!f.profile) return showError("Choose a standard.");
+    showError(""); g.step = 3; draw();
+  }));
+}
+function stepFiles(body, f) {
+  const field = (id, label, hint, value, placeholder) => h("div", { class: "field" },
+    h("label", { for: id }, label), hint ? h("p", { class: "hint" }, hint) : null,
+    h("div", { class: "pick" }, h("input", { id, value: value || "", placeholder: placeholder || "" }),
+      h("button", { class: "btn", type: "button", onclick: () => openPicker(id) }, "Choose")));
+  body.append(field("g-folder", "Submission folder", "", f.folder, "Choose the folder the producer sent"),
+    field("g-sheet", "Description spreadsheet", "Optional. The producer's CSV or Excel file with a row for each digital object. Needed for packaging.", f.sheet, "None"),
+    field("g-out", "Save results in", "CSV files you can open in a spreadsheet. Nothing in the submission is changed by checking it.", f.out, ""),
+    foot(true, () => {
+      f.folder = $("g-folder").value.trim(); f.sheet = $("g-sheet").value.trim(); f.out = $("g-out").value.trim();
+      if (!f.folder || !f.out) return showError("Choose the submission folder, and where to save results.");
+      showError(""); g.step = 4; draw();
+    }));
+}
+function stepReviewer(body, f) {
+  const who = h("input", { class: "g-input", value: f.reviewer || "", "aria-label": "Reviewer",
+    oninput: (e) => { f.reviewer = e.target.value; } });
+  body.append(who, foot(true, async () => {
+    if (!f.reviewer.trim()) return showError("Name the reviewer.");
+    const res = await run("check", { folder: f.folder, out: f.out, profile: f.profile, spec: "", map_path: "",
+      sheet: f.sheet, producer: f.producer, reviewer: f.reviewer.trim(), origin: f.origin || "" });
+    if (fromResult(res)) go("issues");
+  }, "Check Submission"));
+}
+
+// Outstanding Issues
+function issueTitle(i) {
+  if (i.rule === "duplicate") return "Identical files";
+  if (STATUS_TEXT[i.rule]) return STATUS_TEXT[i.rule][0];
+  const name = ruleName(i.rule).replace(/^./, (c) => c.toUpperCase());
+  return i.why && i.why.toLowerCase() !== name.toLowerCase() ? `${name}: ${i.why}` : name;
+}
+// A time from the files (UTC) in this computer's own time
+const local = (t) => { const d = new Date(t); return t && !isNaN(d) ? d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : (t || ""); };
+function filesList(i, limit = 6) {
+  const files = i.files;
+  return h("ul", { class: "files" }, files.slice(0, limit).map((x) => h("li", {}, x)),
+    files.length > limit ? h("li", {}, `and ${fmt(files.length - limit)} more`) : null);
+}
+function objectsWithIssues(v) { return v.objects.filter((o) => o.status === "on hold").length; }
+function outstanding(box) {
+  const v = g.view, open = v.issues.filter((i) => i.open.length);
+  const by = (r) => open.filter((i) => i.resolution === r);
+  const checked = v.record.checked_at ? `checked ${local(v.record.checked_at)}` : "";
+  box.append(h("div", { class: "crumbs" }, btn("Overview", () => go("overview")),
+    h("span", { class: "num" }, [subName(v), plural(v.files, "file"), v.objects.length ? plural(v.objects.length, "digital object") : "", checked].filter(Boolean).join(" · ")),
+    btn("Check Again", recheck)));
+  box.append(h("h1", {}, "Outstanding Issues"));
+  if (!open.length) {
+    box.append(h("p", { class: "lead" }, `No outstanding issues. ${plural(v.files_ok, "file")} meet${v.files_ok === 1 ? "s" : ""} ${v.standard || "the standard"}.`),
+      h("div", { class: "bar-row" }, btn("Continue to Ready for Preservation", () => go("ready"), "btn primary")));
+    closedList(box, v);
+    return;
+  }
+  const held = objectsWithIssues(v);
+  box.append(h("p", { class: "lead" }, `${plural(open.length, "issue")}${held ? ` across ${plural(held, "digital object")}` : ""}, grouped by resolution. `,
+    `${plural(v.files_ok, "file")} meet${v.files_ok === 1 ? "s" : ""} ${v.standard || "the standard"}.`));
+  box.append(h("div", { class: "chips" }, ["producer", "fix", "decision"].map((r) =>
+    by(r).length ? h("span", { class: `chip ${r}` }, plural(by(r).length, RES[r].chip)) : null),
+  h("span", { class: "chip" }, `${plural(v.files_ok, "file")} meet the standard`)));
+
+  if (by("producer").length) {
+    const sent = by("producer").every((i) => i.requested);
+    box.append(h("section", { class: "res producer" },
+      h("div", { class: "res-head" }, h("div", {}, h("h2", {}, RES.producer.title), h("p", {}, RES.producer.note)),
+        btn(sent ? "View Request" : "Draft Request", () => go("request"), "btn primary")),
+      by("producer").map((i) => issueCard(i, [
+        h("p", { class: "ask" }, i.recommended), filesList(i), acceptLink(i)]))));
+  }
+  if (by("fix").length) {
+    const n = v.fix_ids.length;
+    box.append(h("section", { class: "res fix" },
+      h("div", { class: "res-head" }, h("div", {}, h("h2", {}, RES.fix.title), h("p", {}, RES.fix.note)),
+        n ? btn(`Apply ${plural(n, "Fix", "Fixes")}`, applyFixes, "btn primary") : null),
+      by("fix").map((i) => issueCard(i, [
+        h("p", { class: "ask" }, i.rows.length === 1 ? i.recommended.replace(/^./, (c) => c.toUpperCase()) : `${plural(i.rows.length, "file")}: ${i.rows.map((r) => r.recommended).slice(0, 3).join("; ")}${i.rows.length > 3 ? "; ..." : ""}`),
+        filesList(i)]))));
+  }
+  if (by("decision").length) {
+    box.append(h("section", { class: "res decision" },
+      h("div", { class: "res-head" }, h("div", {}, h("h2", {}, RES.decision.title), h("p", {}, RES.decision.note))),
+      by("decision").map(decisionCard)));
+  }
+  box.append(h("div", { class: "bar-row" }, btn("Continue to Ready for Preservation", () => go("ready"), "btn primary")));
+  closedList(box, v);
+}
+function issueCard(i, kids) {
+  return h("div", { class: "issue" }, h("h3", {}, issueTitle(i), i.requested ? h("span", { class: "badge req" }, "Requested") : null,
+    i.open.length < i.files.length ? h("span", { class: "badge" }, `${fmt(i.open.length)} of ${fmt(i.files.length)} open`) : null),
+  ...kids);
+}
+function acceptLink(i) {
+  const reason = h("input", { placeholder: "Why accept these files as they are?", "aria-label": "Reason" });
+  const row = h("div", { class: "decide-row", hidden: true }, reason,
+    btn("Accept as Is", () => decide(i, "accept", reason.value.trim())));
+  return h("div", {}, h("button", { class: "btn quiet", type: "button", style: "padding-left: 0",
+    onclick: () => { row.hidden = !row.hidden; } }, "Accept as is instead..."), row);
+}
+function decisionCard(i) {
+  const fixable = i.rows.filter((r) => r.recommended.startsWith("a safe fix is ready")).map((r) => r.file);
+  const name = `opt-${i.issue}`;
+  const options = [["recommended", `Recommended: ${recommendedWords(i)}`]];
+  if (fixable.length) options.push(["split", `Fix the ${plural(fixable.length, "file")} that can be fixed safely, and decide the rest separately`]);
+  options.push(["accept", "Accept as is"], ["producer", "Ask the producer instead"]);
+  const reason = h("input", { placeholder: "Reason (needed for anything but the recommended option)", "aria-label": "Reason" });
+  const opts = h("div", { class: "opts" }, options.map(([val, label], n) => h("label", {},
+    h("input", { type: "radio", name, value: val, checked: n === 0 || null }), label)));
+  const why = i.rule === "duplicate" ? "Files with the same contents. One copy is kept."
+    : STATUS_TEXT[i.rule] ? STATUS_TEXT[i.rule][1] : "";
+  return issueCard(i, [why ? h("p", { class: "why" }, why) : null,
+    filesList(i), opts,
+    h("div", { class: "decide-row" }, reason, btn("Record Decision", () => {
+      const pick = opts.querySelector("input:checked").value;
+      if (pick === "recommended") return decide(i, "recommended", reason.value.trim());
+      if (pick === "split") return decide(i, "split", reason.value.trim() || "the files that can be fixed safely", fixable);
+      if (pick === "accept") return decide(i, "accept", reason.value.trim());
+      return decide(i, "resolution", reason.value.trim(), [], "producer");
+    }))]);
+}
+function recommendedWords(i) {
+  if (i.rule === "duplicate") return "keep the original, set the copy aside";
+  const strip = (t) => (i.why && t.startsWith(`${i.why}: `) ? t.slice(i.why.length + 2) : t);
+  let recs = [...new Set(i.rows.map((r) => strip(r.recommended)).filter(Boolean))];
+  const rest = recs.filter((t) => !t.startsWith("a safe fix is ready"));
+  if (rest.length) recs = rest;  // the safe fixes have their own option
+  if (!recs.length) return "as the standard says";
+  return recs.join(" Or: ");
+}
+async function decide(i, action, reason, files = [], resolution = "") {
+  try {
+    g.view = await api("/api/decide", { out: g.view.out, issue: i.issue, action, reason, files, resolution });
+    state.result = null; showError(""); draw();
+  } catch (e) { showError(e.message); }
+}
+function closedList(box, v) {
+  const done = v.issues.filter((i) => !i.open.length);
+  if (!done.length) return;
+  const last = (i) => [...v.decisions].reverse().find((d) => d.issue === i.issue) || {};
+  box.append(h("details", { class: "done-list" }, h("summary", {}, `Resolved: ${plural(done.length, "issue")}`),
+    h("div", { class: "group" }, h("table", {}, h("tbody", {}, done.map((i) => {
+      const d = last(i);
+      return h("tr", {}, h("td", {}, issueTitle(i)), h("td", {}, ACTION_NAMES[d.action] || i.closed_as),
+        h("td", { class: "muted" }, [d.by, d.reason].filter(Boolean).join(": ")));
+    }))))));
+}
+async function recheck() {
+  const v = g.view;
+  const res = await run("check", { folder: v.record.folder, out: v.out, spec: v.record.spec || "",
+    sheet: v.record.sheet || "", map_path: v.record.map || "" });
+  if (fromResult(res)) draw();
+}
+async function applyFixes() {
+  const v = g.view;
+  const res = await run("apply", { folder: v.record.folder, out: v.out, spec: v.record.spec || "",
+    sheet: v.record.sheet || "", map_path: v.record.map || "", ids: v.fix_ids });
+  if (fromResult(res)) {
+    if (res.applied && res.applied.sheet) g.view.record.sheet = res.applied.sheet;
+    draw();
+  }
+}
+
+// Requests to the Content Producer
+async function requestScreen(box) {
+  let v = g.view;
+  const open = v.issues.filter((i) => i.resolution === "producer" && i.open.length);
+  if (!v.request && open.length) {
+    try { v = g.view = await api("/api/request", { out: v.out, action: "draft" }); } catch (e) { showError(e.message); }
+  }
+  const files = open.reduce((n, i) => n + i.open.length, 0);
+  const contact = (v.record.contact || (v.producer && v.producer.contact) || "");
+  box.append(h("div", { class: "crumbs" }, btn("Back to Outstanding Issues", () => go("issues"))),
+    h("h1", {}, "Requests to the Content Producer"),
+    h("p", { class: "lead" }, open.length ? `Redelivery request for ${plural(files, "file")}, in plain language for the producer. Editable before sending.`
+      : "No open requests to the content producer."));
+  const subject = `${subName(v)}: ${plural(files, "file")} to send again`;
+  const text = h("textarea", { "aria-label": "The request" });
+  text.value = v.request;
+  const save = async (action) => {
+    try { g.view = await api("/api/request", { out: g.view.out, action, text: text.value }); showError(""); draw(); }
+    catch (e) { showError(e.message); }
+  };
+  const mail = `mailto:${encodeURIComponent(contact.match(/[^\s<>,;]+@[^\s<>,;]+/)?.[0] || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text.value)}`;
+  box.append(h("section", { class: "letter" },
+    h("p", {}, h("b", {}, "To: "), contact || h("span", { class: "muted" }, "no contact recorded for this producer"),
+      v.producer ? `, ${v.producer.name}` : ""),
+    h("p", {}, h("b", {}, "Subject: "), subject), text,
+    h("div", { class: "bar-row", style: "margin: 0" },
+      h("a", { class: "btn", href: mail, onclick: () => save("save") }, "Open in Email"),
+      btn("Copy Text", async () => { try { await navigator.clipboard.writeText(text.value); $("g-status").textContent = "Copied."; } catch { text.select(); } }),
+      btn("Save", () => save("save")),
+      btn("Draft Again", async () => { text.value = ""; await save("draft"); }))));
+  const rec = v.record, sent = open.length && open.every((i) => i.requested);
+  const date = h("input", { type: "date", value: rec.remind_on || "", "aria-label": "Reminder date", class: "g-input", style: "width: auto" });
+  box.append(h("section", { class: "followup" }, h("h2", {}, "Follow-Up Notice"),
+    h("p", {}, h("b", {}, "Status: "), sent ? `Awaiting producer, requested ${rec.requested_on || ""}` : open.length ? "Not yet sent" : "Nothing outstanding",
+      ". Packaging is paused for the digital objects these files belong to until replacements arrive; the rest can be packaged now."),
+    open.length && !sent ? h("div", { class: "bar-row", style: "margin: 0" },
+      btn("Mark as Sent", () => save("sent"), "btn primary"),
+      h("span", { class: "muted" }, "SIPright doesn't send email: send it from your own, then mark it sent.")) : null,
+    h("div", { class: "bar-row", style: "margin: 0" }, h("span", {}, "Add a reminder"), date,
+      btn("Save Reminder", async () => {
+        try { g.view = await api("/api/request", { out: g.view.out, action: "remind", remind_on: date.value }); draw(); }
+        catch (e) { showError(e.message); }
+      })),
+    h("p", { class: "muted" }, "Recorded with the submission: the issues requested, the date, and the reminder. When replacements arrive, put them in the submission folder and check again.")));
+}
+
+// Ready for Preservation
+const FORM_NAMES = { zips: "A zip for each object (Merritt)", manifests: "A folder and manifest for each object (Merritt)",
+  archivematica: "An Archivematica standard transfer for each object" };
+function readyScreen(box) {
+  const v = g.view, objs = v.objects.filter((o) => o.object_id);
+  const ready = objs.filter((o) => o.status === "ready");
+  box.append(h("div", { class: "crumbs" }, btn("Back to Outstanding Issues", () => go("issues")),
+    h("span", {}, objs.length ? `${fmt(ready.length)} of ${plural(objs.length, "digital object")} ready` : "")),
+  h("h1", {}, "Ready for Preservation"),
+  h("p", { class: "lead" }, "Each digital object is packaged as soon as its own issues are closed. Objects on hold wait with the submission; the rest can go now."));
+  if (!v.record.sheet) {
+    box.append(h("p", { class: "note" }, "Packaging needs the producer's description spreadsheet, which names each digital object and its files. Start the submission again with it, or use the Expert View."));
+  } else {
+    const issueName = Object.fromEntries(v.issues.map((i) => [i.issue, issueTitle(i)]));
+    box.append(h("div", { class: "section-head" }, h("h2", {}, "Digital Objects"),
+      h("span", { class: "chip fix" }, `${fmt(ready.length)} ready`),
+      objs.length - ready.length ? h("span", { class: "chip producer" }, `${fmt(objs.length - ready.length)} on hold or not packageable`) : null),
+    h("div", { class: "group" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Digital object"), h("th", {}, "Files"), h("th", {}, "Status"))),
+      h("tbody", {}, objs.map((o) => h("tr", {},
+        h("td", {}, h("span", { class: "path" }, o.object_id), o.title ? h("div", { class: "muted" }, o.title) : null),
+        h("td", { class: "num" }, fmt(o.files.length)),
+        h("td", {}, o.status === "ready" ? h("span", { class: "badge ready" }, "Ready")
+          : o.status === "on hold" ? [h("span", { class: "badge hold" }, "On hold"), " ", o.issues.map((x) => issueName[x] || x).join("; ")]
+          : [h("span", { class: "badge problem" }, "Can't be packaged"), " ", o.problem])))))));
+    const form = h("select", { class: "profile-pick", style: "width: auto", "aria-label": "Package as" },
+      Object.entries(FORM_NAMES).map(([k, l]) => h("option", { value: k }, l)));
+    box.append(h("div", { class: "bar-row", style: "margin-top: 1rem" }, form,
+      btn(`Package ${plural(ready.length, "Ready Object")}`, async () => {
+        const res = await run("package", { folder: v.record.folder, out: v.out, sheet: v.record.sheet,
+          map_path: v.record.map || "", form: form.value });
+        if (res) { if (res.guided) g.view = res.guided; g.packaged = res; draw(); }
+      }, "btn primary")));
+    if (!ready.length) box.lastChild.querySelector("button").disabled = true;
+    const p = g.packaged; g.packaged = null;
+    if (p) box.append(h("section", { class: "verdict ok fresh" }, h("h2", {}, `${plural(p.made, "package")} made`),
+      h("p", {}, "Saved in ", h("span", { class: "path" }, p.out), " ",
+        btn("Show Folder", () => api("/api/reveal", { path: p.out }).catch((e) => showError(e.message)), "btn quiet"))));
+  }
+  // The decision record: decisions, in words, and the changes made to files
+  const rows = [
+    ...v.decisions.map((d) => ({ when: d.when, what: `${ACTION_NAMES[d.action] || d.action}: ${issueTitleById(v, d.issue)}${d.action === "resolution" ? `, now ${RES_WORDS[d.resolution] || d.resolution}` : ""}`,
+      who: d.by, why: d.reason || d.detail })),
+    ...v.history.map((e) => ({ when: e.when, what: `${EVENT_NAMES[e.type] || e.type}${e.path ? `: ${e.path}` : ""}${e.path && e.new_path && e.new_path !== e.path ? ` → ${e.new_path}` : ""}`,
+      who: e.approved_by, why: e.detail })),
+  ].sort((a, b) => (b.when || "").localeCompare(a.when || ""));
+  box.append(h("div", { class: "section-head" }, h("h2", {}, "Decision Record")),
+    h("p", { class: "note" }, "Each decision, its author and its basis, recorded locally with the submission (decisions.csv). Actions on files are also written into each package as PREMIS events (history.csv)."),
+    rows.length ? h("div", { class: "group" }, h("table", {}, h("tbody", {}, rows.map((r) => h("tr", {},
+      h("td", { class: "num muted", style: "white-space: nowrap" }, local(r.when)), h("td", {}, r.what), h("td", {}, r.who || ""),
+      h("td", { class: "muted" }, r.why || "")))))) : h("p", { class: "muted" }, "No decisions yet."));
+}
+function issueTitleById(v, id) { const i = v.issues.find((x) => x.issue === id); return i ? issueTitle(i) : id; }
+
+// Expert View: the issues, with every resolution and decision open to change
+function issuesPanel(panel, r) {
+  const v = r.guided;
+  if (!v || !v.issues.length) { panel.append(h("p", { class: "note" }, "No outstanding issues.")); return; }
+  panel.append(h("p", { class: "note" }, `${plural(v.issues.filter((i) => i.open.length).length, "open issue")} of ${fmt(v.issues.length)}. Resolutions match the Guided View: changing one here changes it there. Every change is recorded in decisions.csv with the reviewer's name and reason. Kept in outstanding.csv in the results folder.`));
+  const act = async (i, action, extra) => {
+    try {
+      const nv = await api("/api/decide", { out: v.out, issue: i.issue, action, ...extra });
+      state.result.guided = nv; g.view = nv; showError(""); render();
+    } catch (e) { showError(e.message); }
+  };
+  panel.append(...v.issues.map((i) => {
+    const reason = h("input", { placeholder: "Reason", "aria-label": "Reason", class: "g-input" });
+    const res = h("select", { "aria-label": "Resolution", class: "profile-pick", style: "width: auto" },
+      ["producer", "fix", "decision"].map((x) => h("option", { value: x, selected: x === i.resolution || null }, RES[x].title)));
+    const boxes = i.rows.map((row) => h("input", { type: "checkbox", value: row.file, "aria-label": row.file }));
+    const chosen = () => boxes.filter((b) => b.checked).map((b) => b.value);
+    const sev = { producer: "warn", fix: "", decision: "" }[i.resolution];
+    return h("details", { class: `group ${sev}` },
+      h("summary", {}, h("span", { class: "bar" }),
+        h("div", {}, h("h3", {}, issueTitle(i), i.open.length ? null : h("span", { class: "badge ready" }, "Resolved"),
+          i.requested ? h("span", { class: "badge req" }, "Requested") : null),
+          h("p", {}, `${RES[i.resolution].title} · ${i.issue} · rule: ${i.rule}`)),
+        h("span", { class: "n num" }, `${fmt(i.open.length)} of ${plural(i.files.length, "file")} open`)),
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}), h("th", {}, "File or object"), h("th", {}, "Measured"),
+        h("th", {}, "Expected"), h("th", {}, "Recommended"), h("th", {}, "Status"))),
+        h("tbody", {}, i.rows.map((row, n) => h("tr", {}, h("td", { class: "tick" }, boxes[n]),
+          h("td", { class: "path" }, row.file), h("td", { class: "path" }, row.found), h("td", {}, row.expected),
+          h("td", {}, row.recommended), h("td", {}, row.status, row.reason ? h("div", { class: "muted" }, `${row.decided_by}: ${row.reason}`) : null))))),
+      h("div", { class: "issue" },
+        h("div", { class: "decide-row" }, h("span", {}, "Change resolution to"), res, reason,
+          btn("Change Resolution", () => act(i, "resolution", { resolution: res.value, reason: reason.value.trim() }))),
+        h("div", { class: "decide-row" },
+          btn("Accept as Is, with Reason", () => act(i, "accept", { reason: reason.value.trim(), files: chosen() })),
+          i.resolution !== "producer" ? btn(i.resolution === "fix" ? "Approve the Fix" : "Take the Recommended Option",
+            () => act(i, "recommended", { reason: reason.value.trim(), files: chosen() })) : null,
+          btn("Split Ticked Files into a New Issue", () => act(i, "split", { reason: reason.value.trim(), files: chosen() })),
+          h("span", { class: "muted" }, "Tick files to act on some of them only."))));
+  }));
+}
+
 // ---- start ----
 api("/api/defaults").then((d) => {
   state.defaults = d;
+  setMode("guided"); draw();
   $("version").textContent = `version ${d.version}, running on this computer`;
   $("spec").value = d.spec; $("map").value = d.map;
   showProfiles(d.profiles, d.profile);

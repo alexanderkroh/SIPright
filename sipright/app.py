@@ -12,6 +12,7 @@ The page and the server share a secret made fresh each time the app starts; requ
 it, or addressed to any host but this computer, are refused.
 """
 
+import getpass
 import json
 import os
 import secrets
@@ -36,8 +37,10 @@ from sipright import (
     match,
     materials,
     package,
+    producers,
     profiles,
     resolve,
+    submission,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -93,7 +96,8 @@ def _rows(path: Path, limit: int = LIMIT) -> tuple[list[dict], int]:
 
 
 def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
-              map_path: str = "", full: bool = False, profile: str = ""):  # fmt: skip
+              map_path: str = "", full: bool = False, profile: str = "", producer: str = "",
+              reviewer: str = "", origin: str = ""):  # fmt: skip
     """inventory, check, dupes and (with a sheet) match, into the output folder; and the batch
     against its baseline (set at the first check). ``full`` reads every file again rather than
     reusing checksums of files whose size and date haven't changed.
@@ -105,10 +109,13 @@ def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
     if not root.is_dir():
         raise ValueError(f"There's no folder at {root}")
     chosen = profiles.find(profile) if profile else None
+    if producer:
+        producers.get(producer)  # an unknown or retired ID is refused before any work
     out_dir.mkdir(parents=True, exist_ok=True)
+    who = reviewer or submission.read(out_dir).get("reviewer") or None  # named in the history
     if chosen is not None and profiles.pinned(out_dir)[0] is None:
         job.log("Pinning the profile to this batch:", chosen.label())
-        profiles.pin(chosen, out_dir, history=out_dir / "history.csv", log=job.log)
+        profiles.pin(chosen, out_dir, history=out_dir / "history.csv", who=who, log=job.log)
     spec, map_path = profiles.rules(out_dir, spec, map_path)
     if not spec:
         raise ValueError("Choose a profile, or a spec file, to check the batch against.")
@@ -123,6 +130,8 @@ def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
     files = inventory.run(root, inv, previous=previous, md5=True, log=job.log)
     job.log("Checking against", Path(spec).name)
     (out_dir / "materials.csv").unlink(missing_ok=True)  # only a spec with materials writes it
+    if not sheet:  # without a sheet nothing is matched: an earlier match no longer applies
+        (out_dir / "orphans.csv").unlink(missing_ok=True)
     counts = check.run(inv, Path(spec).expanduser(), out_dir / "issues.csv", log=job.log,
                        metadata=Path(sheet).expanduser() if sheet else None,
                        map_path=Path(map_path).expanduser() if map_path else None)  # fmt: skip
@@ -141,11 +150,22 @@ def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
     if baseline.load(out_dir)[0] is None:
         job.log("Setting the baseline: the batch as it is now")
         baseline.establish(inv, out_dir, note="set automatically at the first check",
-                           history=history, log=job.log)  # fmt: skip
+                           history=history, who=who, log=job.log)  # fmt: skip
     state = baseline.reconcile(out_dir, inv, history, csvio.read(out_dir / "issues.csv"))
     if full:
-        baseline.verified(out_dir, state, history)
+        baseline.verified(out_dir, state, history, who=who)
         state["meta"] = baseline.load(out_dir)[1]
+    # The submission's record, the fixes that could be made, and its outstanding issues.
+    submission.update(out_dir, producer=producer or None, reviewer=reviewer or None,
+                      origin=origin or None, folder=str(root.resolve()),
+                      sheet=str(Path(sheet).expanduser().resolve()) if sheet else "",
+                      map=str(Path(map_path).expanduser().resolve()) if map_path else "",
+                      checked_at=submission.now())  # fmt: skip
+    fixes.propose(inv, Path(spec).expanduser(), out_dir / "fixes.csv",
+                  sheet=Path(sheet).expanduser() if sheet else None,
+                  map_path=Path(map_path).expanduser() if map_path else None,
+                  log=lambda *_: None)  # fmt: skip
+    resolve.run(out_dir, Path(spec).expanduser(), log=job.log)
     inv_rows = csvio.read(inv)
     kinds: dict[str, dict] = {}
     for r in inv_rows:
@@ -182,6 +202,7 @@ def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
         "profile": profiles.status(out_dir),
         "chosen": chosen.view() if chosen else None,
         "rules": {"spec": str(spec), "map": str(map_path)},
+        "guided": guided(out_dir),
         "materials": materials.summary(
             {
                 p: {"material": m["material"], "label": m["label"], "source": m["source"]}
@@ -191,25 +212,168 @@ def run_check(job: Job, folder: str, out: str, spec: str = "", sheet: str = "",
     }
 
 
+def _who(out_dir) -> str | None:
+    """The submission's reviewer, named in the history for what's done here; else the login."""
+    return submission.read(out_dir).get("reviewer") or None
+
+
+def guided(out_dir) -> dict:
+    """The submission as the guided screens show it: its record, its issues by resolution,
+    its digital objects (ready, on hold, or with a problem), and its decision record."""
+    out_dir = Path(out_dir)
+    rec = submission.read(out_dir)
+    rows = resolve.gather(out_dir, resolve.spec_for(out_dir))
+    found = resolve.issues(rows)
+    by_issue: dict[str, list[dict]] = {}
+    for r in rows:
+        by_issue.setdefault(r["issue"], []).append(r)
+    issues = []
+    for iid, it in found.items():
+        mine = by_issue[iid]
+        issues.append({**it, "why": mine[0]["why"], "recommended": mine[0]["recommended"],
+                       "rows": mine, "requested": any(r["status"] == "requested" for r in mine),
+                       "closed_as": "" if it["open"] else mine[-1]["status"]})  # fmt: skip
+    fix_files = {(f, i["rule"]) for i in issues if i["resolution"] == "fix" for f in i["open"]}
+    fix_ids: list[str] = []
+    if fix_files and (out_dir / "fixes.csv").is_file():
+        fix_for = resolve._fixes(out_dir, csvio.read(out_dir / "issues.csv"))
+        have = fixes.tools()
+        safe = {
+            f["id"]
+            for (path, rule), f in fix_for.items()
+            if (path, rule) in fix_files
+            and (f["status"] == "ready"
+                 or (f["status"] == "needs a tool" and have.get(f.get("tool") or "")))
+        }  # fmt: skip
+        fix_ids = sorted(safe, key=int)
+    hold = resolve.hold(rows)
+    objs: list[dict] = []
+    map_path = rec.get("map") or profiles.rules(out_dir, "", "")[1]
+    if rec.get("sheet") and map_path and rec.get("folder"):
+        try:
+            objs = package.objects(rec["folder"], rec["sheet"], map_path, hold)
+        except (OSError, ValueError, KeyError) as e:
+            objs = [{"object_id": "", "status": "problem", "problem": str(e), "files": [],
+                     "issues": []}]  # fmt: skip
+    inv = csvio.read(out_dir / "inventory.csv") if (out_dir / "inventory.csv").is_file() else []
+    open_files = {r["file"] for r in rows if r["status"] in resolve.OPEN}
+    who = None
+    if rec.get("producer"):
+        try:
+            who = producers.get(rec["producer"])
+        except ValueError:
+            who = {"id": rec["producer"], "name": rec["producer"]}
+    pinned = profiles.status(out_dir)
+    req = out_dir / "request.md"
+    return {
+        "out": str(out_dir),
+        "record": rec,
+        "producer": who,
+        "standard": f"{pinned['name']}, version {pinned['version']}" if pinned else "",
+        "issues": issues,
+        "fix_ids": fix_ids,
+        "objects": objs,
+        "files": len(inv),
+        "files_ok": sum(1 for r in inv if r["path"] not in open_files),
+        "decisions": submission.decisions(out_dir),
+        "history": _rows(out_dir / "history.csv")[0],
+        "request": req.read_text(encoding="utf-8") if req.is_file() else "",
+        "reviewer": submission.reviewer(out_dir),
+    }
+
+
+def submissions() -> list[dict]:
+    """Submissions in progress: results folders in the app's own folder with a record."""
+    base, found = home_dir(), []
+    if not base.is_dir():
+        return found
+    for d in sorted(base.iterdir()):
+        rec = submission.read(d) if d.is_dir() else {}
+        if not rec.get("folder"):
+            continue
+        name = rec.get("producer", "")
+        if name in (known := producers.load()):
+            name = known[name].get("name", name)
+        pinned = profiles.status(d)
+        found.append({"name": d.name, "out": str(d), "producer": name,
+                      "standard": f"{pinned['name']}, version {pinned['version']}"
+                      if pinned else "",
+                      "status": rec.get("status", ""), "folder": rec.get("folder", ""),
+                      "sheet": rec.get("sheet", ""), "reviewer": rec.get("reviewer", ""),
+                      "checked_at": rec.get("checked_at", "")})  # fmt: skip
+    return sorted(found, key=lambda x: x["checked_at"], reverse=True)
+
+
+def decide(body: dict) -> dict:
+    """A decision about an issue, from the page; the guided view after it."""
+    out_dir = Path(body.get("out", "")).expanduser()
+    action, issue = body.get("action"), body.get("issue", "")
+    reason, files = body.get("reason", ""), body.get("files") or ()
+    if action == "recommended":
+        resolve.decide(out_dir, issue, recommended=True, files=files, reason=reason)
+    elif action == "accept":
+        resolve.decide(out_dir, issue, accept=True, files=files, reason=reason)
+    elif action == "resolution":
+        resolve.decide(out_dir, issue, as_=body.get("resolution"), files=files, reason=reason)
+    elif action == "split":
+        resolve.decide(out_dir, issue, split=files, reason=reason)
+    else:
+        raise ValueError("A decision is recommended, accept, resolution or split.")
+    resolve.run(out_dir, log=lambda *_: None)
+    return guided(out_dir)
+
+
+def request(body: dict) -> dict:
+    """The request to the producer: drafted, saved as edited, marked sent, or a reminder set.
+    The app never sends it: that's done in the reviewer's own email."""
+    out_dir = Path(body.get("out", "")).expanduser()
+
+    def quiet(*_):
+        pass
+
+    action = body.get("action")
+    if action == "draft":
+        resolve.request(out_dir, log=quiet)
+    elif action in ("save", "sent"):
+        text = body.get("text", "")
+        if text.strip():
+            (out_dir / "request.md").write_text(text, encoding="utf-8")
+        if action == "sent" and not resolve.mark_sent(out_dir, log=quiet):
+            raise ValueError("There are no open requests to the content producer.")
+    elif action == "remind":
+        resolve._date(body.get("remind_on") or "")
+        submission.update(out_dir, remind_on=body["remind_on"])
+    else:
+        raise ValueError("A request is drafted, saved, sent or given a reminder.")
+    resolve.run(out_dir, log=quiet)
+    return guided(out_dir)
+
+
 def run_package(job: Job, folder: str, out: str, sheet: str, map_path: str, form: str = "zips",
-                base_url: str = ""):  # fmt: skip
+                base_url: str = "", override: str = ""):  # fmt: skip
     _, map_path = profiles.rules(Path(out).expanduser(), "", map_path)
     if not map_path:
         raise ValueError("Packaging needs a column map: this batch's profile has none.")
-    out_dir = Path(out).expanduser() / ("packages" if form == "zips" else "manifests")
-    inv = Path(out).expanduser() / "inventory.csv"
+    results = Path(out).expanduser()
+    where = {"zips": "packages", "manifests": "manifests", "archivematica": "transfers"}
+    out_dir = results / where.get(form, "packages")
+    inv = results / "inventory.csv"
     hold = None
-    if (Path(out).expanduser() / "outstanding.csv").is_file():  # objects with open issues wait
-        hold = resolve.hold(
-            resolve.gather(Path(out).expanduser(), resolve.spec_for(Path(out).expanduser()))
-        )
+    if (results / "outstanding.csv").is_file():  # objects with open issues wait
+        hold = resolve.hold(resolve.gather(results, resolve.spec_for(results)))
     result = package.run(
         Path(folder).expanduser(), Path(sheet).expanduser(), Path(map_path).expanduser(),
         out_dir, inventory=inv if inv.is_file() else None, base_url=base_url or None,
-        log=job.log, form=form, hold=hold,
+        log=job.log, form=form, hold=hold, override=override,
     )  # fmt: skip
+    for o in result.get("overridden", []):
+        for issue in o["issues"]:
+            submission.decide(results, issue, "override", reason=override,
+                              detail=f"packaged {o['object']}")  # fmt: skip
     rows, total = _rows(out_dir / "packages.csv")
-    return {**result, "out": str(out_dir.resolve()), "packages": rows, "total": total}
+    view = guided(results) if hold is not None else None
+    return {**result, "out": str(out_dir.resolve()), "packages": rows, "total": total,
+            "guided": view}  # fmt: skip
 
 
 def run_fixes(job: Job, folder: str, out: str, spec: str, sheet: str = "", map_path: str = ""):
@@ -237,7 +401,7 @@ def run_apply(job: Job, folder: str, out: str, spec: str, ids: list, sheet: str 
                        do=True, ids=[str(i) for i in ids],
                        sheet=Path(sheet).expanduser() if sheet else None,
                        map_path=Path(map_path).expanduser() if map_path else None,
-                       out_dir=out_dir, log=job.log)  # fmt: skip
+                       out_dir=out_dir, approved_by=_who(out_dir), log=job.log)  # fmt: skip
     job.log("Checking the batch again")
     again = run_check(job, folder, out, spec, done["sheet"] or sheet, map_path)
     return {"applied": {k: v for k, v in done.items() if k != "renamed"}, "check": again}
@@ -260,7 +424,7 @@ def run_record(job: Job, folder: str, out: str, spec: str, changes: list, sheet:
             chosen.append({**ch, "type": c.get("type") or ch["suggested"],
                            "description": c.get("description", ""),
                            "program": c.get("program", "")})  # fmt: skip
-    n = baseline.record(chosen, out_dir / "history.csv")
+    n = baseline.record(chosen, out_dir / "history.csv", who=_who(out_dir))
     job.log(f"{n} change{'s' if n != 1 else ''} recorded")
     return run_check(job, folder, out, spec, sheet, map_path)
 
@@ -272,7 +436,7 @@ def run_baseline(job: Job, folder: str, out: str, spec: str, reason: str, note: 
     if not (out_dir / "inventory.csv").is_file():
         raise ValueError("Check the batch first.")
     baseline.establish(out_dir / "inventory.csv", out_dir, note=note, reason=reason,
-                       history=out_dir / "history.csv", log=job.log)  # fmt: skip
+                       history=out_dir / "history.csv", who=_who(out_dir), log=job.log)  # fmt: skip
     return run_check(job, folder, out, spec, sheet, map_path)
 
 
@@ -286,7 +450,7 @@ def run_replace(job: Job, folder: str, out: str, spec: str, path: str, new_file:
                          target=target, type_=type, description=description, program=program,
                          sheet=Path(sheet).expanduser() if sheet else None,
                          map_path=Path(map_path).expanduser() if map_path else None,
-                         out_dir=out_dir, log=job.log)  # fmt: skip
+                         out_dir=out_dir, approved_by=_who(out_dir), log=job.log)  # fmt: skip
     again = run_check(job, folder, out, spec, done["sheet"] or sheet, map_path)
     return {"replaced": done, "check": again}
 
@@ -298,7 +462,7 @@ def run_profile(job: Job, folder: str, out: str, profile: str, reason: str, shee
     if profiles.pinned(out_dir)[0] is None:
         raise ValueError("This batch has no profile yet: check it to pin one.")
     profiles.pin(profiles.find(profile), out_dir, history=out_dir / "history.csv",
-                 reason=reason, log=job.log)  # fmt: skip
+                 reason=reason, who=_who(out_dir), log=job.log)  # fmt: skip
     return run_check(job, folder, out, sheet=sheet)
 
 
@@ -404,6 +568,7 @@ class App:
             "profile": str(first.path) if first else "",
             "profiles_dir": str(profiles.user_dir()),
             "spec": str(first.spec) if first else "",
+            "reviewer": getpass.getuser(),
             "map": str(first.map) if first and first.map else "",
         }
 
@@ -456,6 +621,19 @@ class App:
                             {"folder": f, "why": w} for f, w in problems]})  # fmt: skip
                     if url.path == "/api/browse":
                         return self._json(200, browse(q.get("path", ""), q.get("want", "")))
+                    if url.path == "/api/producers":
+                        return self._json(200, {"producers": [
+                            {"id": k, **v} for k, v in sorted(producers.load().items())
+                            if not v.get("retired")], "path": str(producers.path())})  # fmt: skip
+                    if url.path == "/api/submissions":
+                        return self._json(200, {"submissions": submissions()})
+                    if url.path == "/api/guided":
+                        out_dir = Path(q.get("out", "")).expanduser()
+                        if not (out_dir / "issues.csv").is_file():
+                            return self._json(
+                                404, {"error": "That submission hasn't been checked."}
+                            )
+                        return self._json(200, guided(out_dir))
                     if url.path.startswith("/api/jobs/"):
                         job = app.jobs.get(url.path.rsplit("/", 1)[-1])
                         if not job:
@@ -484,6 +662,16 @@ class App:
                     if url.path == "/api/reveal":
                         reveal(body.get("path", ""))
                         return self._json(200, {"ok": True})
+                    if url.path == "/api/producers":
+                        e = producers.add(body.get("id", "").strip(), body.get("name", "").strip(),
+                                          [n for n in body.get("other_names") or [] if n],
+                                          body.get("contact", "").strip(),
+                                          body.get("notes", "").strip())  # fmt: skip
+                        return self._json(200, e)
+                    if url.path == "/api/decide":
+                        return self._json(200, decide(body))
+                    if url.path == "/api/request":
+                        return self._json(200, request(body))
                     if url.path.startswith("/api/run/"):
                         kind = url.path.rsplit("/", 1)[-1]
                         task = TASKS.get(kind)

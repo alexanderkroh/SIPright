@@ -44,15 +44,15 @@ def write(folder, record: dict) -> Path:
     return p
 
 
-def update(folder, **changes) -> dict:
-    """Set fields of the record. A producer must be in the producers list."""
-    rec = read(folder)
+def update(results, /, **changes) -> dict:
+    """Set fields of the record in the results folder. A producer must be in the list."""
+    rec = read(results)
     if changes.get("producer"):
         producers.get(changes["producer"])  # refuses an unknown or retired ID
     for k, v in changes.items():
         if v is not None:
             rec[k] = v
-    write(folder, rec)
+    write(results, rec)
     return rec
 
 
