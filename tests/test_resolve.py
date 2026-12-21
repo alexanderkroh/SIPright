@@ -1,6 +1,7 @@
 """Outstanding issues, their resolutions, decisions, producers, requests and the hold."""
 
 import hashlib
+import json
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -250,6 +251,8 @@ class Batch:
         self.rules = [dict(DPI_RULE)]
         self.extra: dict = {}
         self.sheet: list[dict] | None = None
+        self.columns = ["File Name", "Count"]
+        self.map = MAP_YAML
 
     def file(self, path, content=None, dpi=300):
         data = (content if content is not None else f"scan of {path}").encode()
@@ -271,10 +274,16 @@ class Batch:
         dupes.run(inv, self.r / "duplicates.csv", log=lambda *_: None)
         if self.sheet is not None:
             sheet, mp = self.r / "sheet.csv", self.r / "map.yaml"
-            csvio.write(sheet, self.sheet, ["File Name", "Count"])
-            mp.write_text(MAP_YAML)
+            csvio.write(sheet, self.sheet, self.columns)
+            mp.write_text(self.map)
             match.run(inv, sheet, map_path=mp, out=self.r / "orphans.csv", log=lambda *_: None)
         resolve.run(self.r, spec, log=lambda *_: None)
+        return self
+
+    def inventory_only(self):
+        """The inventory taken again, and outstanding run, without checking again."""
+        csvio.write(self.r / "inventory.csv", list(self.rows.values()), inventory.FIELDS)
+        resolve.run(self.r, log=lambda *_: None)
         return self
 
     def rows_of(self, issue=None):
@@ -517,3 +526,173 @@ def test_findings_checked_before_requirements_were_recorded_cant_be_closed(tmp_p
         b.decide("image-dpi", accept=True)
     assert not (b.r / submission.DECISIONS).exists()
     b.decide("image-dpi", as_="producer", reason="ask for a rescan")  # triage still works
+
+
+# ---- #16, review of PR #20 ------------------------------------------------------------------
+
+
+def _package(b, tmp_path, names):
+    """package.run on the batch, with the hold outstanding gives: {object: problem}."""
+    from sipright import package
+
+    sheet, mp = b.r / "objects.csv", b.r / "objects.yaml"
+    csvio.write(sheet, [{"File Name": n} for n in names], ["File Name"])
+    mp.write_text("files: File Name\nobject_id: File Name\n")
+    hold = resolve.hold(resolve.gather(b.r, resolve.spec_for(b.r)))
+    out = tmp_path / "packages"
+    result = package.run(b.root, sheet, mp, out, inventory=b.r / "inventory.csv",
+                         log=lambda *_: None, form="manifests", hold=hold)  # fmt: skip
+    report = {r["object_id"]: r["problem"] for r in csvio.read(out / "packages.csv")}
+    return result, report
+
+
+def test_a_stale_duplicates_report_releases_nothing(tmp_path):
+    """Finding 1: both copies accepted, then both replaced with the same new bytes; the
+    inventory is taken again, but duplicates.csv is the old one."""
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("a.tif", "old").file("b.tif", "old").check()
+    (issue,) = {x["issue"] for x in b.rows_of()}
+    b.decide(issue, accept=True)
+    assert b.check().open("duplicate") == set()
+    b.file("a.tif", "new").file("b.tif", "new").inventory_only()
+    assert b.open("duplicate") == {"a.tif", "b.tif"}
+    assert all("check again" in x["note"] for x in b.rows_of())
+    with pytest.raises(ValueError, match="older than the inventory"):
+        b.decide(issue, accept=True)
+    _, report = _package(b, tmp_path, ["a.tif", "b.tif"])
+    assert all(p.startswith("on hold") for p in report.values()), report
+    b.check()  # checked again: one group, new contents, to decide
+    assert b.open("duplicate") == {"a.tif", "b.tif"} and not b.rows_of()[0]["note"]
+
+
+def test_a_stale_check_or_match_report_releases_nothing(tmp_path):
+    b = Batch(tmp_path).file("o1_001.tif", "page one").file("o1_002.tif", "page two")
+    b.sheet = [{"File Name": "o1", "Count": "3"}]
+    b.check()
+    b.decide("image-dpi", accept=True)
+    b.decide("file-count-o1", accept=True, reason="the third page was never made")
+    assert b.check().open() == set() and b.open("file count") == set()
+    b.file("o1_002.tif", "page two, rescanned").inventory_only()
+    assert b.open() == {"o1_002.tif"}  # issues.csv was of the old page
+    assert b.open("file count") == {"o1"}  # and orphans.csv
+    assert "check again" in b.rows_of("file-count-o1")[0]["note"]
+
+
+def test_an_object_finding_stays_with_its_object(tmp_path):
+    """Finding 2: a count accepted for ONE doesn't follow its file to TWO."""
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("a.tif").file("c.tif")
+    b.columns = ["ID", "File Name", "Count"]
+    b.map = "object_id: ID\nfiles: File Name\ncount: Count\n"
+    b.sheet = [{"ID": "ONE", "File Name": "a.tif", "Count": "2"},
+               {"ID": "THREE", "File Name": "c.tif", "Count": "1"}]  # fmt: skip
+    b.check()
+    b.decide("file-count-a-tif", accept=True, reason="the second side is blank")
+    assert b.check().open("file count") == set()
+    b.sheet.reverse()  # the rows reordered: still ONE's
+    assert b.check().open("file count") == set()
+    b.sheet = [{"ID": "TWO", "File Name": "a.tif", "Count": "2"},
+               {"ID": "THREE", "File Name": "c.tif", "Count": "1"}]  # fmt: skip
+    assert b.check().open("file count") == {"a.tif"}
+
+
+def test_the_object_identity_is_the_one_packaging_uses(tmp_path):
+    from sipright.match import identity
+
+    row = {"ID": "", "File Name": "a.tif", "Local": "L1"}
+    assert identity(row, "File Name", "File Name", None) == "a"
+    assert identity(row, "File Name", "ID", "Local") == "L1"
+    assert identity({**row, "ID": "X"}, "File Name", "ID", "Local") == "X"
+
+
+def test_object_evidence_without_an_identity_binds_nothing(tmp_path):
+    """Finding 3: evidence of {"members": []} said nothing about which object; accepting ONE
+    accepted TWO."""
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("x.tif").check()
+    rows = [{"status": "file count", "name": n, "row": str(i), "detail": "the sheet says 2",
+             "evidence": '{"members":[]}'} for i, n in enumerate(["ONE", "TWO"], 2)]  # fmt: skip
+    csvio.write(b.r / "orphans.csv", rows, match.FIELDS)
+    resolve.run(b.r, log=lambda *_: None)
+    with pytest.raises(ValueError, match="can't be read"):
+        b.decide("file-count-one", accept=True)
+    assert not (b.r / submission.DECISIONS).exists()
+    resolve.run(b.r, log=lambda *_: None)
+    assert b.open("file count") == {"ONE", "TWO"}
+    for bad in ({"object": {}, "finding": "count 2", "members": []},  # no object
+                {"object": {"id": "ONE"}, "finding": "", "members": []},  # no finding
+                {"object": {"id": "ONE"}, "finding": "x", "members": [["a.tif", 7]]},
+                {"object": {"id": 1}, "finding": "x", "members": []}):  # fmt: skip
+        assert resolve._object_evidence("file count", json.dumps(bad)) is None, bad
+    good = {"object": {"id": "ONE"}, "finding": "not found on disk", "members": []}
+    assert resolve._object_evidence("no file", json.dumps(good))  # an absent file: no members
+
+
+def test_a_malformed_member_is_kept_as_history_and_crashes_nothing(tmp_path):
+    b = Batch(tmp_path).file("p1.tif").check()
+    b.decide("image-dpi", accept=True)
+    rows = csvio.read(b.r / submission.DECISIONS)
+    members = json.loads(rows[0]["members"])
+    members[0]["sha256"] = 123  # a number where the checksum goes
+    rows[0]["members"] = json.dumps(members)
+    csvio.write(b.r / submission.DECISIONS, rows, list(rows[0]))
+    b.check()  # no TypeError
+    assert b.open() == {"p1.tif"}
+    assert "can't be read" in b.rows_of("image-dpi")[0]["note"]
+    assert csvio.read(b.r / submission.DECISIONS)[0]["members"] == rows[0]["members"]
+
+
+def test_rerouted_files_and_new_files_are_separate_issues(tmp_path):
+    """Finding 4: a reroute covers its files; a file found later keeps its own resolution,
+    and each group can be decided on its own, from the CLI and the app."""
+    from sipright import app as appmod
+
+    producer_rule = dict(DPI_RULE, resolution="producer")
+    for how in ("cli", "app"):
+        b = Batch(tmp_path / how).file("p1.tif")
+        b.rules = [producer_rule]
+        b.check()
+        assert main(["decide", "image-dpi", "--dir", str(b.r), "--as", "decision",
+                     "--reason", "a known limitation of the source"]) == 0  # fmt: skip
+        b.file("p2.tif").check()
+        found = resolve.issues(resolve.gather(b.r, resolve.spec_for(b.r)))
+        assert {i: (x["resolution"], x["files"]) for i, x in found.items()} == {
+            "image-dpi": ("producer", ["p2.tif"]),
+            "image-dpi-as-decision": ("decision", ["p1.tif"])}  # fmt: skip
+        for x in found.values():  # one resolution per issue, whichever row comes first
+            rows = [r for r in b.rows_of() if r["issue"] == x["issue"]]
+            assert {r["resolution"] for r in rows} == {x["resolution"]}
+        if how == "cli":
+            assert main(["decide", "image-dpi-as-decision", "--dir", str(b.r),
+                         "--recommended", "--file", "p1.tif"]) == 0  # fmt: skip
+        else:
+            appmod.decide({"out": str(b.r), "action": "recommended",
+                           "issue": "image-dpi-as-decision", "files": ["p1.tif"]})  # fmt: skip
+        status = {x["file"]: (x["issue"], x["status"]) for x in b.check().rows_of()}
+        assert status == {"p1.tif": ("image-dpi-as-decision", "decided"),
+                          "p2.tif": ("image-dpi", "open")}, how  # fmt: skip
+
+
+def test_legacy_duplicate_decisions_are_shown_not_applied(tmp_path):
+    """Finding 5: duplicate-1 names no issue now; the decision is shown for review, and the
+    duplicates say why, without guessing which group it was."""
+    from sipright import app as appmod
+
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("a.tif", "A").file("b.tif", "A").file("c.tif", "C").file("d.tif", "C").check()
+    legacy = [{"when": "2026-10-01T09:00:00+00:00", "issue": "duplicate-1", "action": "accept",
+               "resolution": "decision", "files": "", "reason": "kept both on purpose",
+               "by": "an earlier curator", "detail": ""}]  # fmt: skip
+    csvio.write(b.r / submission.DECISIONS, legacy, list(legacy[0]))
+    said: list[str] = []
+    resolve.run(b.r, log=said.append)
+    assert b.open("duplicate") == {"a.tif", "b.tif", "c.tif", "d.tif"}
+    assert any("duplicate-1" in s and "kept both on purpose" in s for s in said)
+    assert all("decided before SIPright named groups" in x["note"] for x in b.rows_of())
+    notices = appmod.guided(b.r)["notices"]
+    assert notices and "an earlier curator" in notices[0]
+    assert len(submission.decisions(b.r)) == 1
