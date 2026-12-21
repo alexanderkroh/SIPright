@@ -212,6 +212,18 @@ def test_a_file_changed_while_being_packaged_fails(batch, tmp_path, form, with_i
         assert "changed while" in bad["problem"]
 
 
+def _replace(path: Path, flip: int = 0) -> None:
+    """A rescan saved as a new file in place of the old (as most software saves): the same
+    length, the date put back, but a new file, not the old one rewritten."""
+    st = path.stat()
+    data = bytearray(path.read_bytes())
+    data[flip] ^= 0xFF
+    new = path.with_name(path.name + ".new")
+    new.write_bytes(bytes(data))
+    os.replace(new, path)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
 @pytest.mark.parametrize("form", FORMS)
 def test_an_earlier_good_package_is_kept_when_a_rerun_fails(batch, tmp_path, form):
     root, sheet, mapping = batch
@@ -221,7 +233,7 @@ def test_an_earlier_good_package_is_kept_when_a_rerun_fails(batch, tmp_path, for
     earlier = {p.relative_to(out): p.read_bytes() for p in out.rglob("*")
                if p.is_file() and "obj2" in str(p.relative_to(out))}  # fmt: skip
     assert earlier
-    _swap(root / "obj2.tif")
+    _replace(root / "obj2.tif")
     result = package.run(root, sheet, mapping, out, inventory=inv, form=form, **quiet)
     assert result["made"] == 1
     after = {p.relative_to(out): p.read_bytes() for p in out.rglob("*")
@@ -230,3 +242,31 @@ def test_an_earlier_good_package_is_kept_when_a_rerun_fails(batch, tmp_path, for
     bad = _report(out)["obj2"]
     assert not bad["package"] and "earlier run" in bad["problem"]
     assert "obj2" not in _batch_manifest(out)
+
+
+@pytest.mark.parametrize("form", ["manifests", "archivematica"])
+def test_an_earlier_package_sharing_a_rewritten_file_is_reported_not_kept(batch, tmp_path, form):
+    """Manifests and transfers hard-link their files to the batch's. A file rewritten in
+    place changes the earlier package too: it can't be kept, so it's said plainly."""
+    root, sheet, mapping = batch
+    inv = _inventory(tmp_path, root)
+    out = tmp_path / "out"
+    package.run(root, sheet, mapping, out, inventory=inv, form=form, **quiet)
+    _swap(root / "obj2.tif")  # rewritten in place: the same file, new bytes
+    package.run(root, sheet, mapping, out, inventory=inv, form=form, **quiet)
+    bad = _report(out)["obj2"]
+    assert not bad["package"]
+    assert "shares obj2.tif with the batch" in bad["problem"] and "don't use it" in bad["problem"]
+    assert "unchanged" not in bad["problem"]
+
+
+def test_an_earlier_zip_is_kept_even_when_the_file_is_rewritten_in_place(batch, tmp_path):
+    root, sheet, mapping = batch
+    inv = _inventory(tmp_path, root)
+    out = tmp_path / "out"
+    package.run(root, sheet, mapping, out, inventory=inv, **quiet)
+    earlier = (out / "obj2.zip").read_bytes()
+    _swap(root / "obj2.tif")
+    package.run(root, sheet, mapping, out, inventory=inv, **quiet)
+    assert (out / "obj2.zip").read_bytes() == earlier  # a zip holds its own copy
+    assert "earlier run is unchanged" in _report(out)["obj2"]["problem"]

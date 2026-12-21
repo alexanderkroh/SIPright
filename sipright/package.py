@@ -24,6 +24,15 @@ needs a different map, not different code. A row can name its files exactly, or 
 name for a multi-page object (see objects.py). Rows with a problem (no identifier, a file that
 isn't there, fewer files than the sheet says, an identifier used twice) are listed in
 packages.csv and not packaged.
+
+Every payload file is read as it is exported, and what was read is what the package says:
+its MD5 and SHA-256 are worked out from those bytes and compared with the inventory's, if one
+is given (a rescan under the same name and size, its date put back, doesn't get through), and
+the file must not change while it is read. An object that fails is left out, with the file
+and the reason in packages.csv, and an earlier good package of it is kept as it was: each
+package is built under a temporary name and put in place only once all of it checks out.
+packages.csv says which digests were compared with the inventory and which were only computed
+then, since nothing earlier vouches for those. See docs/package.md, "What is verified".
 """
 
 import hashlib
@@ -69,7 +78,9 @@ OBJECT_ADVICE = 30_000_000_000  # bytes: Merritt recommends objects under 30 GB 
 RESERVED = {"mets.xml", "mods.xml", "mrt-erc.txt", "checksums.sha256"}  # names package writes
 REPORT_FIELDS = [
     "object_id", "local_id", "title", "package", "files", "size", "checksum", "problem", "note",
+    "fixity",
 ]  # fmt: skip
+DIGESTS = ("sha256", "md5")  # compared with the inventory's, where it has them
 
 
 def _q(ns: str, tag: str) -> str:
@@ -235,6 +246,122 @@ def _hash(path: Path, algorithm: str) -> str:
         while block := fh.read(8 * 1024 * 1024):
             h.update(block)
     return h.hexdigest()
+
+
+def _blocks(path):
+    """A payload file, in 8 MB blocks: the one place packaging reads one."""
+    with Path(path).open("rb") as fh:
+        while block := fh.read(8 * 1024 * 1024):
+            yield block
+
+
+def _state(path: Path) -> tuple:
+    """What a change to a file would alter: its size, date to the nanosecond, and inode."""
+    st = path.stat()
+    return st.st_size, st.st_mtime_ns, st.st_ino
+
+
+class ExportFailed(Exception):
+    """A file that can't go out as it is: unreadable, changed, or not what the inventory says."""
+
+
+def _verify(f: dict, read_from: Path, write=None) -> None:
+    """Read the bytes being exported (the payload as written to a zip, or the file placed in
+    an object's folder) once, passing each block to ``write`` if given, and check them: the
+    file mustn't have changed since its object was assembled, and its digests must match the
+    inventory's where it has them. Sets f's md5 and sha256 from those bytes, and which of them
+    were compared with earlier evidence."""
+    md5, sha256, read = hashlib.md5(), hashlib.sha256(), 0
+    try:
+        for block in _blocks(read_from):
+            md5.update(block)
+            sha256.update(block)
+            read += len(block)
+            if write:
+                write(block)
+        now = _state(f["path"])
+    except OSError as e:
+        raise ExportFailed(f"{f['rel']} couldn't be read: {e.strerror or e}") from None
+    if now != f["state"] or read != f["size"]:
+        raise ExportFailed(f"{f['rel']} changed while being packaged; check the batch again")
+    got = {"md5": md5.hexdigest(), "sha256": sha256.hexdigest()}
+    for alg in DIGESTS:
+        if f["evidence"].get(alg) and f["evidence"][alg] != got[alg]:
+            raise ExportFailed(
+                f"{f['rel']} isn't the file in the inventory: its {alg.upper()} differs, so "
+                "it has changed since; check the batch again before packaging it"
+            )
+    f.update(got, verified=[a for a in DIGESTS if f["evidence"].get(a)])
+
+
+def _fixity(files: list[dict]) -> str:
+    """For packages.csv: which digests were compared with the inventory, which only computed."""
+    checked = [f for f in files if f["verified"]]
+    computed = len(files) - len(checked)
+    algs = [a.upper().replace("SHA256", "SHA-256") for a in DIGESTS
+            if any(a in f["verified"] for f in checked)]  # fmt: skip
+    parts = []
+    if checked:
+        n = len(checked)
+        parts.append(f"verified against the inventory ({', '.join(algs)}): "
+                     f"{n} file{'s' if n != 1 else ''}")  # fmt: skip
+    if computed:
+        parts.append(f"computed while packaging, no earlier digest to compare: {computed} "
+                     f"file{'s' if computed != 1 else ''}")  # fmt: skip
+    return "; ".join(parts)
+
+
+def _written(identifier, title, mods_el, files, events, creator, date, ids) -> dict:
+    """The files package writes itself: from the digests of the bytes exported."""
+    return {
+        "mets.xml": mets(identifier, title, mods_el, files, events),
+        "mods.xml": _xml(mods_el),
+        "mrt-erc.txt": erc(creator, title, date, ids).encode(),
+    }
+
+
+def _earlier(final: Path, form: str, manifest: Path, files: list[dict]) -> str:
+    """What became of an earlier run's package of an object that failed now: kept as it was,
+    or, where its files are hard links to the batch's, changed along with the batch."""
+    if not (final.exists() or (form == "manifests" and manifest.exists())):
+        return ""
+    shared = []
+    if final.is_dir():  # manifests and transfers link their files to the batch's
+        for f in files:
+            for old in final.rglob(f["name"]):
+                try:
+                    if old.samefile(f["path"]):
+                        shared.append(f["rel"])
+                except OSError:
+                    continue
+    if shared:
+        return (
+            f"; the package from an earlier run shares {', '.join(sorted(set(shared)))} with "
+            "the batch (a hard link), so it changed too and no longer matches its own "
+            "checksums: don't use it"
+        )
+    return "; the package from an earlier run is unchanged, and not in this batch"
+
+
+def _swap_in(built: Path, final: Path) -> None:
+    """Put a package built under a temporary name in place of any earlier one."""
+    if final.is_dir():
+        old = final.with_name(f".{final.name}.old")
+        if old.exists():
+            shutil.rmtree(old)
+        final.rename(old)
+        built.rename(final)
+        shutil.rmtree(old)
+    else:
+        os.replace(built, final)
+
+
+def _discard(*paths: Path) -> None:
+    for path in paths:
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
 
 
 def _cell(v: str) -> str:
@@ -470,20 +597,25 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         for p in paths if not problem else []:
             rel = p.relative_to(root).as_posix()
             inv = known.get(rel, {})
-            st = p.stat()
+            try:
+                state = _state(p)
+            except OSError as e:
+                problem = f"{rel} couldn't be read: {e.strerror or e}"
+                break
             files.append(
                 {
                     "path": p,
-                    "rel": p.relative_to(root).as_posix(),
+                    "rel": rel,
                     "name": p.name,
-                    "size": st.st_size,
-                    "md5": inv.get("md5") or _hash(p, "md5"),
-                    "sha256": inv.get("sha256") or _hash(p, "sha256"),
+                    "size": state[0],
+                    "state": state,  # as assembled: it mustn't change before it's read
+                    # the inventory's digests, compared with the bytes as they're exported
+                    "evidence": {a: (inv.get(a) or "").strip().lower() for a in DIGESTS},
                     "mime": inv.get("mime")
                     or mimetypes.guess_type(p.name)[0]
                     or "application/octet-stream",
                     "modified": inv.get("modified")
-                    or datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(
+                    or datetime.fromtimestamp(state[1] / 1e9, timezone.utc).isoformat(
                         timespec="seconds"
                     ),
                 }
@@ -515,104 +647,129 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         creator = _names(_first(row, sheet, m.get("creator")))
         date = _first(row, sheet, m.get("date"))
         mods_el = mods(row, cfg.get("mods", []), sheet)
-        extras = {
-            "mets.xml": mets(identifier, title, mods_el, files, events),
-            "mods.xml": _xml(mods_el),
-            "mrt-erc.txt": erc(creator, title, date, [ark, local_id]).encode(),
-        }
+        # The files package writes itself, made once every payload digest is known
+        written = (identifier, title, mods_el, files, events, creator, date, [ark, local_id])
+
         content = sum(f["size"] for f in files)
         note = (
             f"{content / 1e9:.0f} GB: Merritt recommends objects under 30 GB"
             if content > OBJECT_ADVICE
             else ""
         )
-        if form == "archivematica":
-            from sipright import archivematica as am
-
-            transfer = out / folder
-            if transfer.exists():
-                shutil.rmtree(transfer)
-            (transfer / folder).mkdir(parents=True)
-            for f in files:  # in a folder of the object's own: objects/IDENTIFIER/ in the AIP
-                copied += _place(f["path"], transfer / folder / f["name"])
-            meta = transfer / "metadata"
-            (meta / "submissionDocumentation").mkdir(parents=True)
-            (meta / "metadata.csv").write_bytes(
-                am.metadata_csv(folder, am.dublin_core(identifier, mods_el))
-            )
-            (meta / "checksum.sha256").write_bytes(am.checksums(folder, files))
-            history_xml = am.premis(
-                folder, files, {f["rel"]: events_for(f["rel"], events) for f in files}
-            )
-            if history_xml:
-                (meta / "premis.xml").write_bytes(history_xml)
-            for name in ("mets.xml", "mods.xml"):
-                (meta / "submissionDocumentation" / name).write_bytes(extras[name])
-            report.append(
-                {
-                    **rec,
-                    "package": f"{folder}/",
-                    "files": len(files),
-                    "size": content,
-                    "checksum": f"sha-256:{_hash(meta / 'checksum.sha256', 'sha256')}",
-                    "note": note.replace("Merritt recommends objects under 30 GB", "large")
-                    if note
-                    else "",
-                }
-            )
-            log(f"made  {folder}/: {len(files)} file{'s' if len(files) != 1 else ''}")
-            continue
+        # Built under temporary names and put in place only when every file checks out, so
+        # a failure leaves an earlier good package of the object as it was
         if form == "zips":
-            target = out / f"{folder}.zip"
-            extras["checksums.sha256"] = "".join(
-                f"{f['sha256']}  {f['name']}\n" for f in files
-            ).encode()
-            with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-                for f in files:  # at the zip's root: Merritt keeps a zip's paths as they are
-                    z.write(f["path"], f["name"])
-                for name, data in extras.items():
-                    z.writestr(name, data)
-            algorithm, digest = "md5", _hash(target, "md5")
+            final = out / f"{folder}.zip"
+        elif form == "manifests":
+            final = out / folder
         else:
-            objdir = out / folder
-            if objdir.exists():
-                shutil.rmtree(objdir)
-            objdir.mkdir(parents=True)
-            for f in files:
-                copied += _place(f["path"], objdir / f["name"])
-            listed = [(f["name"], f["sha256"], f["size"], f["mime"]) for f in files]
-            for name, data in extras.items():
-                (objdir / name).write_bytes(data)
-                mime = "text/xml" if name.endswith(".xml") else "text/plain"
-                listed.append((name, hashlib.sha256(data).hexdigest(), len(data), mime))
-            text = checkm(
-                OBJECT_PROFILE,
-                OBJECT_FIELDS,
-                [
-                    manifest_line(
-                        [
-                            f"{base_url}{quote(folder)}/{quote(name)}",
-                            "sha-256",
-                            digest,
-                            str(size),
-                            "",
-                            name,
-                            mime,
-                        ]
-                    )
-                    for name, digest, size, mime in listed
-                ],
-            )
-            if len(text.encode()) > MANIFEST_LIMIT:
-                shutil.rmtree(objdir)
-                problem = "its manifest would be over Merritt's 5 MB limit; package it as a zip"
-                report.append({**rec, "problem": problem})
-                log(f"skip  {identifier}: {problem}")
+            final = out / folder
+        built = final.with_name(f".{final.name}.part")
+        built_manifest = out / f".{folder}.checkm.part"
+        _discard(built, built_manifest)  # from a run that stopped part way
+        try:
+            if form == "archivematica":
+                from sipright import archivematica as am
+
+                (built / folder).mkdir(parents=True)
+                for f in files:  # in a folder of the object's own: objects/IDENTIFIER/ in the AIP
+                    copied += _place(f["path"], built / folder / f["name"])
+                    _verify(f, built / folder / f["name"])
+                made = _written(*written)
+                meta = built / "metadata"
+                (meta / "submissionDocumentation").mkdir(parents=True)
+                (meta / "metadata.csv").write_bytes(
+                    am.metadata_csv(folder, am.dublin_core(identifier, mods_el))
+                )
+                (meta / "checksum.sha256").write_bytes(am.checksums(folder, files))
+                history_xml = am.premis(
+                    folder, files, {f["rel"]: events_for(f["rel"], events) for f in files}
+                )
+                if history_xml:
+                    (meta / "premis.xml").write_bytes(history_xml)
+                for name in ("mets.xml", "mods.xml"):
+                    (meta / "submissionDocumentation" / name).write_bytes(made[name])
+                checksum = f"sha-256:{_hash(meta / 'checksum.sha256', 'sha256')}"
+                _swap_in(built, final)
+                report.append(
+                    {
+                        **rec,
+                        "package": f"{folder}/",
+                        "files": len(files),
+                        "size": content,
+                        "checksum": checksum,
+                        "note": note.replace("Merritt recommends objects under 30 GB", "large")
+                        if note
+                        else "",
+                        "fixity": _fixity(files),
+                    }
+                )
+                log(f"made  {folder}/: {len(files)} file{'s' if len(files) != 1 else ''}")
                 continue
-            target = out / f"{folder}.checkm"
-            target.write_text(text, encoding="utf-8")
-            algorithm, digest = "sha-256", _hash(target, "sha256")
-        size = target.stat().st_size
+            if form == "zips":
+                with zipfile.ZipFile(built, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+                    for f in files:  # at the zip's root: Merritt keeps a zip's paths as they are
+                        info = zipfile.ZipInfo.from_file(f["path"], f["name"])
+                        info.compress_type = zipfile.ZIP_STORED
+                        with z.open(info, "w") as entry:  # hashed as it's written
+                            _verify(f, f["path"], entry.write)
+                    made = _written(*written)
+                    made["checksums.sha256"] = "".join(
+                        f"{f['sha256']}  {f['name']}\n" for f in files
+                    ).encode()
+                    for name, data in made.items():
+                        z.writestr(name, data)
+                algorithm, digest = "md5", _hash(built, "md5")
+                size = built.stat().st_size
+                _swap_in(built, final)
+                target = final
+            else:
+                built.mkdir(parents=True)
+                for f in files:
+                    copied += _place(f["path"], built / f["name"])
+                    _verify(f, built / f["name"])
+                listed = [(f["name"], f["sha256"], f["size"], f["mime"]) for f in files]
+                for name, data in _written(*written).items():
+                    (built / name).write_bytes(data)
+                    mime = "text/xml" if name.endswith(".xml") else "text/plain"
+                    listed.append((name, hashlib.sha256(data).hexdigest(), len(data), mime))
+                text = checkm(
+                    OBJECT_PROFILE,
+                    OBJECT_FIELDS,
+                    [
+                        manifest_line(
+                            [
+                                f"{base_url}{quote(folder)}/{quote(name)}",
+                                "sha-256",
+                                digest,
+                                str(size),
+                                "",
+                                name,
+                                mime,
+                            ]
+                        )
+                        for name, digest, size, mime in listed
+                    ],
+                )
+                if len(text.encode()) > MANIFEST_LIMIT:
+                    raise ExportFailed(
+                        "its manifest would be over Merritt's 5 MB limit; package it as a zip"
+                    )
+                built_manifest.write_text(text, encoding="utf-8")
+                algorithm, digest = "sha-256", _hash(built_manifest, "sha256")
+                size = built_manifest.stat().st_size
+                target = out / f"{folder}.checkm"
+                _swap_in(built, final)  # the files first, then the manifest that lists them
+                _swap_in(built_manifest, target)
+        except ExportFailed as e:
+            _discard(built, built_manifest)
+            problem = str(e) + _earlier(final, form, out / f"{folder}.checkm", files)
+            report.append({**rec, "problem": problem, "fixity": ""})
+            log(f"skip  {identifier}: {problem}")
+            continue
+        except BaseException:
+            _discard(built, built_manifest)
+            raise
         report.append(
             {
                 **rec,
@@ -621,6 +778,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
                 "size": size if form == "zips" else content,
                 "checksum": f"{algorithm}:{digest}",
                 "note": note,
+                "fixity": _fixity(files),
             }
         )
         manifest.append(

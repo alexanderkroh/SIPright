@@ -89,8 +89,9 @@ Start the transfers as **Standard** transfers. Files are hard links to the origi
 possible, as with manifests. One transfer per object makes one AIP per object, the same unit
 as Merritt's; to run many, Archivematica's automation-tools starts each folder in turn.
 
-, every row, packaged or not, with its checksum, the problem
-if it wasn't packaged, and a note if it's large.
+**Also written:** `packages.csv`, every row, packaged or not, with its checksum, the problem
+if it wasn't packaged, a note if it's large, and its `fixity`: how its files' digests are
+known (see "What is verified").
 
 ## Merritt's limits, enforced
 
@@ -133,11 +134,64 @@ columns; the first filled in is used.
 - An object with fewer or more files than its count (the map's `count`) isn't packaged: a
   page lost on the way is caught here, not after ingest. Page-number gaps are reported by
   `match`; with `sequence: {strict: true}` they stop packaging too.
-- With `--inventory`, checksums and formats come from the inventory, so files aren't read
-  again for them.
+- With `--inventory`, formats come from the inventory, and its checksums are what each
+  file is verified against as it's packaged (below).
 - When you submit, Merritt also needs the collection's submission profile (the end of the
   collection's address plus `_content`, such as `merritt_demo_content`). That's given at
   upload, not in these files.
+
+## What is verified
+
+A package says what its files are: their MD5 in the METS, their SHA-256 in
+`checksums.sha256`, the object manifest or Archivematica's `checksum.sha256`. So every
+payload file is read as it's exported, and those digests are worked out from the bytes that
+actually go out, then compared with the inventory's:
+
+- **Zips**: each file is hashed as it's written into the zip, in the same read.
+- **Manifests and Archivematica transfers**: each file is placed in the object's folder
+  (a hard link, or a copy across drives), then the placed file is read and hashed.
+
+An object fails, and isn't packaged, if any of its files:
+
+- **doesn't match the inventory**: its SHA-256 or MD5 differs from the one recorded (a
+  rescan saved under the same name and size, with its date put back, is caught here; size
+  and date can't show it);
+- **changes while it's packaged**: its size, date (to the nanosecond) or inode differs
+  between when its object was put together and when its bytes were read, or fewer or more
+  bytes were read than its size. This is what catches a change when there's no inventory to
+  compare with;
+- **can't be read**: the reason is given.
+
+`packages.csv` names the file and the reason. A failed object isn't in the batch manifest and
+isn't marked packaged, and the others go ahead. Each package is built under a temporary name
+(`.IDENTIFIER.zip.part`, `.IDENTIFIER.part/`) and put in place only once every file checks
+out, so an earlier run's good package of the object is kept as it was, and `packages.csv`
+says so. The one exception: manifests and transfers share their files with the batch through
+hard links, so a file *rewritten in place* (not saved as a new file) changes the earlier
+package's copy too. Then `packages.csv` says the earlier package shares the file and not to
+use it.
+
+The `fixity` column says how each object's digests are known:
+
+- *verified against the inventory (SHA-256, MD5): 3 files*: the bytes exported match the
+  digests recorded when the batch was checked;
+- *computed while packaging, no earlier digest to compare: 1 file*: without an inventory, or
+  where it has no digest for a file, the digest describes the bytes exported, but nothing
+  earlier vouches for them. They're no more than that.
+
+The inventory itself is never changed by packaging. If a file has changed since it, check the
+batch again, which records the change, then package.
+
+**The cost**: every payload byte is read once while packaging. Zips cost what they did
+before, since the read that writes a file into the zip also hashes it. Without an inventory,
+files are read once rather than twice. Manifests and Archivematica transfers with an
+inventory used to read nothing, since their files are links; now they read the whole batch
+once. For a 2 TB video batch on a disk that reads 200 MB/s, that's about three hours.
+
+**Not covered**: once packaged, a manifest's or transfer's files are still the batch's files
+(hard links), so a later change to the batch changes the package. Verification here is at
+the moment of packaging; keeping packages apart from the batch afterwards is a separate
+matter.
 
 ## Objects on hold
 
