@@ -1,10 +1,12 @@
 """Outstanding issues, their resolutions, decisions, producers, requests and the hold."""
 
-from pathlib import Path
+import hashlib
+from pathlib import Path, PurePosixPath
 
 import pytest
+import yaml
 
-from sipright import csvio, producers, resolve, submission
+from sipright import check, csvio, dupes, inventory, match, producers, resolve, submission
 from sipright.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -222,3 +224,262 @@ def test_check_refuses_an_unknown_producer(tmp_path, capsys):
     assert "isn't in the producers list" in capsys.readouterr().err
     assert main(["submission", str(tmp_path), "--reviewer", "pat", "--origin", "drive 7"]) == 0
     assert submission.read(tmp_path) == {"reviewer": "pat", "origin": "drive 7"}
+
+
+# ---- #16: a decision covers the findings actually reviewed ---------------------------------
+
+DPI_RULE = {"field": "dpi", "min": 400, "expected": "at least 400 ppi", "severity": "error",
+            "resolution": "decision"}  # fmt: skip
+MAP_YAML = "files: File Name\ncount: Count\nobject_id: File Name\n"
+
+
+class Batch:
+    """A small submission, checked by the real steps: files on disk with a hand-written
+    inventory (their true checksums), a profile, and optionally a metadata sheet."""
+
+    def __init__(self, tmp_path):
+        self.root = tmp_path / "batch"
+        self.root.mkdir(parents=True)
+        self.r = tmp_path / "results"
+        self.r.mkdir(parents=True)
+        self.rows: dict[str, dict] = {}
+        self.rules = [dict(DPI_RULE)]
+        self.extra: dict = {}
+        self.sheet: list[dict] | None = None
+
+    def file(self, path, content=None, dpi=300):
+        data = (content if content is not None else f"scan of {path}").encode()
+        p = self.root / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+        self.rows[path] = {"path": path, "size": str(len(data)), "kind": "image",
+                           "extension": PurePosixPath(path).suffix[1:], "dpi": str(dpi),
+                           "sha256": hashlib.sha256(data).hexdigest()}  # fmt: skip
+        return self
+
+    def check(self):
+        inv = self.r / "inventory.csv"
+        csvio.write(inv, list(self.rows.values()), inventory.FIELDS)
+        spec = self.r / "spec.yaml"
+        spec.write_text(yaml.safe_dump({**self.extra, "kinds": {"image": {
+            "match": {"kind": "image"}, "require": self.rules}}}))  # fmt: skip
+        check.run(inv, spec, self.r / "issues.csv", log=lambda *_: None)
+        dupes.run(inv, self.r / "duplicates.csv", log=lambda *_: None)
+        if self.sheet is not None:
+            sheet, mp = self.r / "sheet.csv", self.r / "map.yaml"
+            csvio.write(sheet, self.sheet, ["File Name", "Count"])
+            mp.write_text(MAP_YAML)
+            match.run(inv, sheet, map_path=mp, out=self.r / "orphans.csv", log=lambda *_: None)
+        resolve.run(self.r, spec, log=lambda *_: None)
+        return self
+
+    def rows_of(self, issue=None):
+        rows = csvio.read(self.r / "outstanding.csv")
+        return [x for x in rows if issue is None or x["issue"] == issue]
+
+    def open(self, rule="dpi"):
+        return {x["file"] for x in self.rows_of() if x["rule"] == rule
+                and x["status"] in resolve.OPEN}  # fmt: skip
+
+    def decide(self, issue, **kw):
+        kw.setdefault("reason", "the only surviving copy")
+        return resolve.decide(self.r, issue, by="curator", **kw)
+
+
+def test_a_whole_issue_accepted_covers_only_the_files_reviewed(tmp_path):
+    """The failure scenario: a whole issue accepted; another failing file arrives; then the
+    original is replaced at the same path. Each needs fresh review."""
+    b = Batch(tmp_path).file("p1.tif").check()
+    assert b.open() == {"p1.tif"}
+    b.decide("image-dpi", accept=True)
+    assert b.check().open() == set()  # an unchanged recheck stays closed
+    b.file("p2.tif").check()
+    assert b.open() == {"p2.tif"}  # a new file wasn't reviewed
+    b.file("p1.tif", content="a rescan, still low resolution").check()
+    assert b.open() == {"p1.tif", "p2.tif"}  # nor was the replacement
+    history = submission.decisions(b.r)
+    assert len(history) == 1 and history[0]["reason"] == "the only surviving copy"
+
+
+def test_selected_files_stay_selected(tmp_path):
+    b = Batch(tmp_path).file("p1.tif").file("p2.tif").check()
+    b.decide("image-dpi", accept=True, files=["p1.tif"])
+    assert b.check().open() == {"p2.tif"}
+    b.file("p3.tif").check()
+    assert b.open() == {"p2.tif", "p3.tif"}
+
+
+def test_a_policy_change_reopens_only_what_it_changes(tmp_path):
+    b = Batch(tmp_path).file("p1.tif").check()
+    b.decide("image-dpi", accept=True)
+    # An unrelated edit, and the rule list reordered: still closed
+    b.rules = [{"field": "bit_depth", "in": [8], "severity": "warning"}, dict(DPI_RULE)]
+    b.extra = {"name": "edited"}
+    assert b.check().open() == set()
+    # The threshold raised, the words shown the same: the curator didn't accept this one
+    b.rules = [dict(DPI_RULE, min=500)]
+    assert b.check().open() == {"p1.tif"}
+
+
+def test_renumbered_requirements_keep_their_own_decisions(tmp_path):
+    """Two requirements for the same rule are image-dpi and image-dpi-2 in the order they
+    first appear. Reordered, the suffixes swap; a decision follows its requirement."""
+    low = dict(DPI_RULE)
+    high = {"field": "dpi", "max": 600, "expected": "at most 600 ppi", "severity": "error",
+            "resolution": "decision"}  # fmt: skip
+    b = Batch(tmp_path).file("a.tif", dpi=300).file("z.tif", dpi=900)
+    b.rules = [low, high]
+    b.check()
+    by_file = {x["file"]: x["issue"] for x in b.rows_of()}
+    b.decide(by_file["z.tif"], accept=True)  # the too-high one
+    assert b.open() == {"a.tif"}
+    b.rules = [high, low]
+    b.rows = {"z.tif": b.rows["z.tif"], "a.tif": b.rows["a.tif"]}
+    b.check()
+    assert b.open() == {"a.tif"}  # z.tif's acceptance followed it, a.tif's issue didn't
+
+
+def test_duplicate_groups_renumbered_keep_their_own_decisions(tmp_path):
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("big1.tif", "B" * 100).file("big2.tif", "B" * 100)
+    b.file("small1.tif", "s").file("small2.tif", "s").check()
+    dup = {x["file"]: x["issue"] for x in b.rows_of() if x["rule"] == "duplicate"}
+    b.decide(dup["small1.tif"], recommended=True)  # the small group, decided
+    assert b.check().open("duplicate") == {"big1.tif", "big2.tif"}
+    # The small group grows: now the larger, it's numbered first. Its decided copies stay
+    # decided, the new copy needs review, and the other group inherits nothing.
+    b.file("small3.tif", "s" * 1).file("big1.tif", "B" * 100)
+    b.rows["small1.tif"]["size"] = b.rows["small2.tif"]["size"] = "1000"
+    b.rows["small3.tif"]["size"] = "1000"
+    b.check()
+    assert b.open("duplicate") == {"big1.tif", "big2.tif", "small3.tif"}
+
+
+def test_a_legacy_decision_reopens_its_findings_and_keeps_its_history(tmp_path):
+    b = Batch(tmp_path).file("p1.tif").file("p2.tif").check()
+    legacy = [{"when": "2026-11-01T10:00:00+00:00", "issue": "image-dpi", "action": "accept",
+               "resolution": "decision", "files": "", "reason": "fine for now",
+               "by": "an earlier curator", "detail": ""},
+              {"when": "2026-11-02T10:00:00+00:00", "issue": "image-dpi", "action": "accept",
+               "resolution": "decision", "files": "p1.tif", "reason": "just this one",
+               "by": "an earlier curator", "detail": ""}]  # fmt: skip
+    csvio.write(b.r / submission.DECISIONS, legacy, list(legacy[0]))
+    b.check()
+    assert b.open() == {"p1.tif", "p2.tif"}  # neither whole-issue nor path-only closes
+    note = {x["file"]: x["note"] for x in b.rows_of("image-dpi")}
+    assert "an earlier curator" in note["p1.tif"] and "2026-11-02" in note["p1.tif"]
+    assert "just this one" in note["p1.tif"]
+    # Reconfirmed: a new decision, bound to what's there now, supersedes the warning
+    b.decide("image-dpi", accept=True, files=["p1.tif"], reason="reconfirmed")
+    b.check()
+    assert b.open() == {"p2.tif"}
+    assert not {x["file"]: x["note"] for x in b.rows_of("image-dpi")}["p1.tif"]
+    assert len(submission.decisions(b.r)) == 3  # nothing in the history is lost
+
+
+def test_a_file_without_a_checksum_cant_be_closed_but_can_be_requested(tmp_path):
+    b = Batch(tmp_path).file("p1.tif").file("p2.tif")
+    b.rows["p2.tif"]["sha256"] = ""
+    b.check()
+    before = (b.r / submission.DECISIONS).exists()
+    with pytest.raises(ValueError, match=r"p2\.tif"):
+        b.decide("image-dpi", accept=True)  # the whole selection, not part of it
+    assert (b.r / submission.DECISIONS).exists() == before  # nothing written
+    b.decide("image-dpi", accept=True, files=["p1.tif"])
+    assert b.check().open() == {"p2.tif"}
+    # Triage and a request to the producer don't close anything: still allowed
+    b.decide("image-dpi", as_="producer", files=["p2.tif"], reason="ask for a rescan")
+    assert resolve.mark_sent(b.r, by="curator", log=lambda *_: None) == 1
+    assert {x["file"]: x["status"] for x in b.check().rows_of()}["p2.tif"] == "requested"
+
+
+def test_a_renamed_file_is_a_clue_not_a_decision(tmp_path):
+    b = Batch(tmp_path).file("p1.tif").check()
+    b.decide("image-dpi", accept=True)
+    content = (b.root / "p1.tif").read_text()
+    (b.root / "p1.tif").unlink()
+    del b.rows["p1.tif"]
+    b.file("renamed.tif", content).check()
+    assert b.open() == {"renamed.tif"}
+    note = {x["file"]: x["note"] for x in b.rows_of("image-dpi")}["renamed.tif"]
+    assert "p1.tif" in note  # the reviewer is told where the same content was decided
+
+
+def test_object_findings_are_bound_to_their_object_and_its_files(tmp_path):
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("o1_001.tif", "page one").file("o1_002.tif", "page two")
+    b.sheet = [{"File Name": "o1", "Count": "3"}, {"File Name": "gone", "Count": "1"}]
+    b.check()
+    b.decide("file-count-o1", accept=True, reason="the third page was never made")
+    b.decide("no-file-gone", accept=True, reason="withdrawn")
+    assert b.check().open("file count") == set() and b.open("no file") == set()
+    # The sheet's rows reordered: the same objects, still decided
+    b.sheet.reverse()
+    assert b.check().open("file count") == set() and b.open("no file") == set()
+    # A page replaced: still two, but not the two pages the curator saw
+    b.file("o1_002.tif", "page two, rescanned").check()
+    assert b.open("file count") == {"o1"}
+
+
+def test_a_multi_name_cell_is_held_by_each_of_its_names(tmp_path):
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("x.tif", "x").file("y.tif", "y")
+    b.sheet = [{"File Name": "x.tif|y.tif", "Count": "3"}]
+    b.check()
+    held = resolve.hold(resolve.gather(b.r, resolve.spec_for(b.r)))
+    assert "x.tif" in held["names"] and "y.tif" in held["names"]
+
+
+def test_a_reopened_finding_holds_only_its_object(tmp_path):
+    from sipright import package
+
+    b = Batch(tmp_path).file("p1.tif").file("p2.tif").check()
+    b.decide("image-dpi", accept=True)
+    b.file("p2.tif", content="replaced").check()
+    sheet, mp = b.r / "objects.csv", b.r / "objects.yaml"
+    csvio.write(sheet, [{"File Name": "p1.tif"}, {"File Name": "p2.tif"}], ["File Name"])
+    mp.write_text("files: File Name\nobject_id: File Name\n")
+    hold = resolve.hold(resolve.gather(b.r, resolve.spec_for(b.r)))
+    status = {o["object_id"]: o["status"] for o in package.objects(b.root, sheet, mp, hold)}
+    assert status == {"p1": "ready", "p2": "on hold"}
+
+
+def test_paths_and_large_selections_round_trip(tmp_path):
+    b = Batch(tmp_path)
+    odd = ["semi;colon.tif", "per%cent.tif", "equals=sign.tif", "ünïcödé café.tif"]
+    many = [f"folder_{'x' * 60}/scan_{n:05d}.tif" for n in range(2500)]
+    for p in odd + many:
+        b.file(p)
+    b.check()
+    b.decide("image-dpi", accept=True)
+    assert len((b.r / submission.DECISIONS).read_text()) > 131072  # over csv's default limit
+    assert b.check().open() == set()
+
+
+def test_malformed_evidence_never_closes_or_erases(tmp_path):
+    b = Batch(tmp_path).file("p1.tif").check()
+    b.decide("image-dpi", accept=True)
+    rows = csvio.read(b.r / submission.DECISIONS)
+    rows[0]["members"] = rows[0]["members"][: len(rows[0]["members"]) // 2]  # cut short
+    csvio.write(b.r / submission.DECISIONS, rows, list(rows[0]))
+    assert b.check().open() == {"p1.tif"}
+    assert csvio.read(b.r / submission.DECISIONS)[0]["reason"] == "the only surviving copy"
+
+
+def test_the_cli_and_the_app_bind_decisions_alike(tmp_path):
+    from sipright import app as appmod
+
+    for how in ("cli", "app"):
+        b = Batch(tmp_path / how).file("p1.tif").check()
+        if how == "cli":
+            assert main(["decide", "image-dpi", "--dir", str(b.r), "--accept",
+                         "--reason", "only copy"]) == 0  # fmt: skip
+        else:
+            appmod.decide({"out": str(b.r), "action": "accept", "issue": "image-dpi",
+                           "reason": "only copy"})  # fmt: skip
+        assert b.check().open() == set()
+        b.file("p2.tif").check()
+        assert b.open() == {"p2.tif"}, how
