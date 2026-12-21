@@ -53,7 +53,25 @@ def _inside(root: Path, rel: str) -> Path:
 
 
 def _norm(rel: str) -> str:
-    return PurePosixPath((rel or "").strip().replace("\\", "/")).as_posix()
+    """A path in the sheet, its separators made /; spaces in it are part of the name."""
+    return PurePosixPath((rel or "").replace("\\", "/")).as_posix()
+
+
+def _place(root: Path, rel: str) -> str | None:
+    """Where a path in the sheet leads, its folders followed through any links, compared
+    case aside; None if it leads outside the collection. Used only to refuse: two paths
+    that may be one place are treated as one, never two that may differ as the same copy."""
+    try:
+        p = _inside(root, rel)
+        inside = (p.parent.resolve() / p.name).relative_to(root)
+    except (ValueError, OSError, RuntimeError):
+        return None
+    return inside.as_posix().casefold()
+
+
+def _quarantined(key: str | None) -> bool:
+    q = QUARANTINE.casefold()
+    return key is not None and (key == q or key.startswith(q + "/"))
 
 
 def _identity(path: Path) -> tuple | None:
@@ -132,16 +150,14 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
     group = [(r.get("group") or "").strip() for r in rows]
     grouped = any(g and a == "remove" for g, a in zip(group, act, strict=True))
 
-    # The plan, before anything is touched: which file each row means, which paths are being
-    # removed, and what each group's copies must be
+    # The plan, before anything is touched: which file each row means (by device and inode),
+    # where each path leads, which are being removed, and what each group's copies must be
     planned = {}
     for i, r in enumerate(rows):
         try:
             planned[i] = _identity(_inside(root, r["path"]))
         except ValueError:
             planned[i] = None
-    removing = {_norm(rows[i]["path"]) for i, a in enumerate(act) if a == "remove"}
-    removing_ids = {planned[i] for i, a in enumerate(act) if a == "remove" and planned[i]}
     members: dict[str, list[int]] = {}
     for i, g in enumerate(group):
         if g:
@@ -154,22 +170,48 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
             return _norm((PurePosixPath(_norm(rows[i]["path"])).parent / target).as_posix())
         return _norm(target)
 
-    # A move onto a path being removed: run first, it would find the path taken, and the
-    # removal would then leave it empty. Neither is done.
-    conflict: dict[int, str] = {}
-    if grouped:
-        for i, a in enumerate(act):
-            if a in MOVES and destination(i) in removing:
-                dest = destination(i)
-                conflict[i] = (f"it would go to {dest}, which this sheet removes; "
-                               f"neither is done, so {dest} isn't left empty")  # fmt: skip
-                for j, b in enumerate(act):
-                    if b == "remove" and _norm(rows[j]["path"]) == dest:
-                        conflict[j] = (f"{rows[i]['path']} is to be moved to {dest}; "
-                                       f"neither is done, so {dest} isn't left empty")  # fmt: skip
+    key = {i: _place(root, r["path"]) for i, r in enumerate(rows)}
+    moves = [i for i, a in enumerate(act) if a in MOVES]
+    dest_key = {i: _place(root, destination(i)) for i in moves}
+    removals = [i for i, a in enumerate(act) if a == "remove"]
+    removal_keys = {key[i] for i in removals if key[i] is not None}
+    removing_ids = {planned[i] for i in removals if planned[i]}
 
-    # Where each row's file is as the run goes on: what to read, and where it's meant to be
-    where = {i: (root / _norm(r["path"]), _norm(r["path"])) for i, r in enumerate(rows)}
+    # In a sheet with grouped removals, moves run first. Anything whose outcome would then
+    # depend on another row's (a move onto, or of, a file being removed; moves into or out
+    # of one another's paths; a removal leading outside the collection) isn't done, in the
+    # preview and the run alike, and the log says why.
+    blocked: dict[int, str] = {}
+    if grouped:
+        for i in removals:
+            if key[i] is None:
+                blocked[i] = f"{rows[i]['path']} leads outside the collection, through a link"
+        for i in moves:
+            dest = destination(i)
+            if dest_key[i] is not None and dest_key[i] in removal_keys:
+                blocked[i] = (f"it would go to {dest}, which this sheet removes; "
+                              f"neither is done, so {dest} isn't left empty")  # fmt: skip
+                for j in removals:
+                    if key[j] == dest_key[i]:
+                        blocked[j] = (f"{rows[i]['path']} is to be moved to {dest}; "
+                                      f"neither is done, so {dest} isn't left empty")  # fmt: skip
+            if key[i] is not None and key[i] in removal_keys:
+                blocked[i] = f"this sheet also removes {rows[i]['path']}; neither is done"
+                for j in removals:
+                    if key[j] == key[i]:
+                        blocked[j] = f"this sheet also moves {rows[i]['path']}; neither is done"
+        ends = [k for i in moves for k in (key[i], dest_key[i]) if k is not None]
+        for i in moves:
+            if i not in blocked and (ends.count(key[i]) > 1 or ends.count(dest_key[i]) > 1):
+                blocked[i] = ("it moves into or out of a path another move in this sheet uses, "
+                              "so what it finds would depend on that move; not done")  # fmt: skip
+
+    # Each file the sheet names, by identity: where to read it now, and where it's meant to
+    # be. A move carries it along, so a keeper vouches for the file it named, wherever it goes.
+    where: dict[tuple, list] = {}
+    for i, r in enumerate(rows):
+        if planned[i]:
+            where.setdefault(planned[i], [root / _norm(r["path"]), _norm(r["path"]), key[i]])
     order = list(range(len(rows)))
     if grouped:  # moves first, so a copy that's moved vouches from where it went
         order = [i for i in order if act[i] in MOVES] + [i for i in order if act[i] not in MOVES]
@@ -180,20 +222,27 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
         reasons = []
         keepers = [k for k in members[group[i]] if act[k] in KEEPS + MOVES]
         for k in keepers:
-            path, rel = where[k]
+            rel = rows[k]["path"]
             try:
-                if rel == _norm(rows[i]["path"]):
-                    raise Unsure(f"{rel} is the file being removed, listed again")
-                _regular(root, path, rel)
-                ident = _identity(path)
+                ident = planned[k]
+                if ident is None:
+                    raise Unsure(f"{rel} wasn't there when the sheet was read")
+                path, final, final_key = where[ident]
                 if ident == candidate[:2]:
-                    raise Unsure(f"{rel} is the same file as {rows[i]['path']}, by another name")
-                if _norm(rows[k]["path"]) in removing or rel in removing or ident in removing_ids:
-                    raise Unsure(f"{rel} is being removed too")
-                digest, snap = _read(path, rel)
+                    raise Unsure(f"{rel} is the same file as {rows[i]['path']}")
+                if final_key is None:
+                    raise Unsure(f"{final} is outside the collection, through a link")
+                if _quarantined(final_key):
+                    raise Unsure(f"{final} is in quarantine")
+                if ident in removing_ids or final_key in removal_keys:
+                    raise Unsure(f"{final} is being removed too")
+                _regular(root, path, final)
+                if _identity(path) != ident:
+                    raise Unsure(f"a different file is at {final} now than {rel} was")
+                digest, snap = _read(path, final)
                 if digest != sha:
-                    raise Unsure(f"{rel} doesn't match the group's SHA-256 now")
-                return rel, path, snap
+                    raise Unsure(f"{final} doesn't match the group's SHA-256 now")
+                return final, path, snap
             except Unsure as e:
                 reasons.append(str(e))
         if not keepers:
@@ -217,8 +266,10 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
             src = _inside(root, rel)
             if action not in ("remove", *MOVES):
                 raise ValueError(f"unknown action {action!r} (keep, remove, move or rename)")
-            if i in conflict:
-                raise ValueError(conflict[i])
+            if i in blocked:
+                raise ValueError(blocked[i])
+            if grouped and _identity(src) != planned[i]:  # moves ran first: still the same?
+                raise ValueError(f"a different file is at {rel} now than when the sheet was read")
             if group[i] and action == "remove":
                 record.update(_remove_grouped(root, i, src, rel, evidence[group[i]], planned,
                                               survivor, do, delete))  # fmt: skip
@@ -247,9 +298,9 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         shutil.move(str(src), str(dest))
                     record["result"] = "done"
-                if action in MOVES:  # it vouches from where it went (or would go)
-                    final = dest.relative_to(root).as_posix()
-                    where[i] = (dest if do else src, final)
+                if action in MOVES and planned[i]:  # it vouches from where it went
+                    final = destination(i)
+                    where[planned[i]] = [dest if do else src, final, dest_key.get(i)]
         except (ValueError, OSError) as exc:
             record["result"], record["detail"] = (
                 ("failed" if isinstance(exc, OSError) else "skipped"),

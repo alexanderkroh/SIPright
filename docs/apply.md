@@ -32,13 +32,17 @@ copy's SHA-256). A `remove` in a group is done only if, at that moment, another 
 verified to survive. The survivor must be:
 
 - **another row in the group that keeps its copy**: `keep`, a blank action, or a `move` or
-  `rename` (vouching from where it went). An unknown action doesn't keep anything;
+  `rename`. An unknown action doesn't keep anything. A row vouches for the file that was at
+  its path when the sheet was read, followed wherever any row of the sheet moves it; a path
+  that was empty then vouches for nothing, whatever arrives there later;
 - **a different file**: not the one being removed under another name. A hard link, or on a
   case-insensitive disk (the Mac's default) the same name in other capitals, is the same
   file, and a path listed twice is one file;
-- **a real file in the collection**: not a link, not reached through a link that leads
-  outside the folder, and not in `_removed/`;
-- **not being removed itself** by any row of the sheet, grouped or not;
+- **a real file in the collection**, where it ends up: not a link, not reached through a
+  link that leads outside the folder, and not in `_removed/` (a keeper moved into either
+  can't vouch, in the preview as in the run);
+- **not being removed itself** by any row of the sheet, grouped or not, by any path that
+  leads to it, through a linked folder or in other capitals;
 - **read just now and found to have the group's SHA-256.**
 
 The copy being removed is checked first: it must be the file that was there when the sheet
@@ -53,16 +57,33 @@ missing, one that isn't a SHA-256, or two different ones. Other groups go ahead.
 **The order things are done in.** In a sheet with removals in duplicate groups, every
 `move` and `rename` is done first, in the sheet's order, then everything else, in the
 sheet's order, so a copy that's moved vouches from where it went whichever row comes first.
-A move onto a path the sheet removes would then find it taken, and the removal would leave
-it empty, so neither is done, and the log says so for both. A sheet with no grouped
-removals runs in its own row order, as it always has. That is a change for one kind of
-sheet: one that removes a duplicate and, in an earlier row, moves another file onto its
-path. Before, the removal freed the path for the move; now both are skipped, and nothing is
-lost.
+Paths are compared by where they lead (through linked folders, and in other capitals, since
+on the Mac's disks those are one name), and only ever to refuse. So that nothing depends on
+the order rows happen to come in, these aren't done, in the preview or the run, and the
+log says why for each:
+
+- a move onto a path the sheet removes, and that removal: moved first, it would find the
+  path taken, and the removal would then leave it empty;
+- a move of a file the sheet also removes, and that removal;
+- a move into or out of a path another move in the sheet also uses (moving `a` to `b` and
+  `b` to `c`, say): what it finds would depend on the other;
+- a removal by a path that leads outside the collection through a link.
+
+Every removal, grouped or not, must still find the file that was there when the sheet was
+read. A sheet with no grouped removals runs in its own row order, as it always has.
+
+That is a change for one kind of sheet: one that removes a file and then, in a later row,
+moves another file onto its path, when the sheet also removes a duplicate. Before, the
+removal ran first and freed the path for the move; now both are skipped, and nothing is
+lost. A rename that only changes capitals is skipped in such a sheet too, since it moves
+into a path it also comes from.
 
 **What it costs.** Each removal reads two files whole: the copy, then its survivor. A
 group of three hour-long video files, keeping one, reads about four of them. Nothing is
 carried over from a dry run: the run reads everything again.
+
+Paths are read exactly as the sheet gives them: a space at the start or end of a name is
+part of it, as in the inventory.
 
 **What it can't promise.** Between the last check and the removal there is a moment in
 which another program could still change or delete the survivor. Run `apply` on a batch
