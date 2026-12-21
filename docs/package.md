@@ -148,8 +148,13 @@ payload file is read as it's exported, and those digests are worked out from the
 actually go out, then compared with the inventory's:
 
 - **Zips**: each file is hashed as it's written into the zip, in the same read.
-- **Manifests and Archivematica transfers**: each file is placed in the object's folder
-  (a hard link, or a copy across drives), then the placed file is read and hashed.
+- **Manifests and Archivematica transfers**: each file is placed in the object's folder as
+  a hard link, then the placed file is read and hashed. Where a link can't be made (another
+  drive), the file is copied instead, and hashed in the same read that copies it. Just
+  before the folder is put in place, every placed file is checked again together: its size,
+  date, inode and change time must be as they were when it was verified. A linked file is
+  the batch's own, so one rewritten while the rest of its object was read (even with its
+  date put back, which only the change time shows) stops the object.
 
 An object fails, and isn't packaged, if any of its files:
 
@@ -160,16 +165,27 @@ An object fails, and isn't packaged, if any of its files:
   between when its object was put together and when its bytes were read, or fewer or more
   bytes were read than its size. This is what catches a change when there's no inventory to
   compare with;
-- **can't be read**: the reason is given.
+- **can't be read**, or **can't be written into the package** (a full disk, say): the
+  reason is given, and which it was, the batch's file or the package.
 
-`packages.csv` names the file and the reason. A failed object isn't in the batch manifest and
-isn't marked packaged, and the others go ahead. Each package is built under a temporary name
-(`.IDENTIFIER.zip.part`, `.IDENTIFIER.part/`) and put in place only once every file checks
-out, so an earlier run's good package of the object is kept as it was, and `packages.csv`
-says so. The one exception: manifests and transfers share their files with the batch through
-hard links, so a file *rewritten in place* (not saved as a new file) changes the earlier
-package's copy too. Then `packages.csv` says the earlier package shares the file and not to
-use it.
+`packages.csv` names the file and the reason. A failed object isn't in the batch manifest,
+and the others go ahead. In the app, it isn't marked packaged: it shows *Packaging failed*
+with the reason, and the earlier packaging, if there was one, is kept with the failure in
+the submission's record as its history.
+
+Each package is built under a temporary name (`.IDENTIFIER.zip.part`, `.IDENTIFIER.part/`,
+`.IDENTIFIER.checkm.part`) and put in place only once every file checks out. Putting it in
+place is all or nothing: an earlier package is moved aside (`.NAME.old`), the new one moved
+in, and the earlier one deleted only once every part is in place. If any step fails, what
+was put in place is removed and the earlier package moved back, so a manifest's folder and
+its `.checkm` never come from different runs.
+
+So an earlier run's good package of an object that fails now is kept, and `packages.csv`
+says what became of it, judged by its own checksums: *unchanged* if its files still match
+them. Manifests and transfers share their files with the batch through hard links, so a
+file *rewritten in place* (not saved as a new file, as most software saves) changes the
+earlier package's copy too; then `packages.csv` names the file that changed and says not to
+use that package.
 
 The `fixity` column says how each object's digests are known:
 
@@ -180,13 +196,17 @@ The `fixity` column says how each object's digests are known:
   earlier vouches for them. They're no more than that.
 
 The inventory itself is never changed by packaging. If a file has changed since it, check the
-batch again, which records the change, then package.
+batch again, then package. Check it **reading every file again** (*Read every file again* in
+the app): a quick check keeps the checksum of a file whose size and date haven't changed,
+which is exactly how a rescan with its date put back gets past it.
 
 **The cost**: every payload byte is read once while packaging. Zips cost what they did
 before, since the read that writes a file into the zip also hashes it. Without an inventory,
 files are read once rather than twice. Manifests and Archivematica transfers with an
 inventory used to read nothing, since their files are links; now they read the whole batch
-once. For a 2 TB video batch on a disk that reads 200 MB/s, that's about three hours.
+once. For a 2 TB video batch on a disk that reads 200 MB/s, that's about three hours. When
+an object fails and an earlier package of it is a manifest or transfer, that earlier
+package's files are read once more to say whether it's still intact.
 
 **Not covered**: once packaged, a manifest's or transfer's files are still the batch's files
 (hard links), so a later change to the batch changes the package. Verification here is at

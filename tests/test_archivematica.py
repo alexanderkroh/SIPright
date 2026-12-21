@@ -33,7 +33,7 @@ def _rows(path: Path) -> list[list[str]]:
 def test_each_object_is_a_standard_transfer(delivery, tmp_path, sheet, needs_ffmpeg):
     out = tmp_path / "transfers"
     result = package.run(delivery, sheet, MAP, out, form="archivematica", **quiet)
-    assert result == {"made": 5, "problems": 2, "manifests": []}
+    assert result == {"made": 5, "problems": 2, "manifests": [], "failed": []}
     assert not (out / "batch-manifest.checkm").exists()  # Merritt's, not Archivematica's
     report = {r["object_id"]: r for r in csvio.read(out / "packages.csv")}
     assert report["meap1234_ph_0001"]["package"] == "meap1234_ph_0001/"

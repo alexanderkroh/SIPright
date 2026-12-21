@@ -288,7 +288,8 @@ def test_packages(delivery, tmp_path, sheet_name, needs_ffmpeg):
     out = tmp_path / "packages"
     result = package.run(delivery, sheet, MAP, out, base_url="https://files.example.org/meap/",
                          **quiet)  # fmt: skip
-    assert result == {"made": 5, "problems": 2, "manifests": ["batch-manifest.checkm"]}
+    assert result == {"made": 5, "problems": 2, "manifests": ["batch-manifest.checkm"],
+                      "failed": []}  # fmt: skip
     report = {r["object_id"]: r for r in csvio.read(out / "packages.csv")}
     assert report["meap1234_ph_0001"]["checksum"].startswith("md5:")
     assert report["meap1234_bk_001"]["problem"] == "the sheet says 4 files, found 3"

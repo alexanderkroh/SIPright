@@ -1118,10 +1118,13 @@ function objectsScreen(box) {
     h("tbody", {}, objs.map((o) => h("tr", {},
       h("td", {}, h("span", { class: "path" }, o.object_id), o.title ? h("div", { class: "muted" }, o.title) : null),
       h("td", { class: "num" }, fmt(o.files.length)),
-      h("td", {}, o.status === "ready" ? h("span", { class: "badge ready" }, o.packaged ? "Packaged" : "Ready")
+      h("td", {}, o.status === "ready" && o.package_failed && !o.packaged
+        ? [h("span", { class: "badge problem" }, "Packaging failed"), " ", o.package_failed.problem]
+        : o.status === "ready" ? h("span", { class: "badge ready" }, o.packaged ? "Packaged" : "Ready")
         : o.status === "on hold" ? [h("span", { class: "badge hold" }, "On hold"), " ", o.issues.map((x) => issueName[x] || x).join("; ")]
           : [h("span", { class: "badge problem" }, "Can't be packaged"), " ", o.problem]),
-      h("td", { class: "muted" }, o.packaged ? `${day(o.packaged.when)}, ${o.packaged.package}` : "")))))));
+      h("td", { class: "muted" }, o.packaged ? `${day(o.packaged.when)}, ${o.packaged.package}`
+        : o.package_failed ? `tried ${day(o.package_failed.when)}` : "")))))));
   const integ = v.integrity;
   if (integ && integ.counts.unrecorded) box.append(h("p", { class: "error-box" },
     `${plural(integ.counts.unrecorded, "change")} since the baseline ${integ.counts.unrecorded === 1 ? "isn't" : "aren't"} recorded. `,

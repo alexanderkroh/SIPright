@@ -261,24 +261,51 @@ def _state(path: Path) -> tuple:
     return st.st_size, st.st_mtime_ns, st.st_ino
 
 
+def _snapshot(path: Path) -> tuple:
+    """A file as it is just after it's verified: its state and its change time, which any
+    write updates and no one can set back, so a rewrite with its date restored still shows."""
+    st = path.stat()
+    return st.st_size, st.st_mtime_ns, st.st_ino, st.st_ctime_ns
+
+
 class ExportFailed(Exception):
-    """A file that can't go out as it is: unreadable, changed, or not what the inventory says."""
+    """An object that can't go out as it is: a file unreadable, changed, not what the
+    inventory says, or the package itself not writable or not put in place."""
 
 
-def _verify(f: dict, read_from: Path, write=None) -> None:
-    """Read the bytes being exported (the payload as written to a zip, or the file placed in
-    an object's folder) once, passing each block to ``write`` if given, and check them: the
-    file mustn't have changed since its object was assembled, and its digests must match the
-    inventory's where it has them. Sets f's md5 and sha256 from those bytes, and which of them
-    were compared with earlier evidence."""
+def _open_out(path: Path):
+    """A file being written into a package folder (the copy when it can't be a link)."""
+    return Path(path).open("xb")
+
+
+def _verify(f: dict, read_from: Path, write=None, written_to: str = "") -> None:
+    """Read the bytes being exported once (the source, as written into a zip or copied into
+    an object's folder; or the file already placed there as a link) and check them: the file
+    mustn't have changed since its object was assembled, and its digests must match the
+    inventory's where it has them. Each block goes to ``write`` if given. A failure to read
+    is the source's; a failure to write is the package's (``written_to`` says where). Sets
+    f's md5 and sha256 from those bytes, and which were compared with earlier evidence."""
     md5, sha256, read = hashlib.md5(), hashlib.sha256(), 0
-    try:
-        for block in _blocks(read_from):
-            md5.update(block)
-            sha256.update(block)
-            read += len(block)
-            if write:
+    blocks = iter(_blocks(read_from))
+    while True:
+        try:
+            block = next(blocks, None)
+        except OSError as e:
+            raise ExportFailed(f"{f['rel']} couldn't be read: {e.strerror or e}") from None
+        if block is None:
+            break
+        md5.update(block)
+        sha256.update(block)
+        read += len(block)
+        if write:
+            try:
                 write(block)
+            except OSError as e:
+                raise ExportFailed(
+                    f"{f['rel']} couldn't be written to the package ({written_to}): "
+                    f"{e.strerror or e}"
+                ) from None
+    try:
         now = _state(f["path"])
     except OSError as e:
         raise ExportFailed(f"{f['rel']} couldn't be read: {e.strerror or e}") from None
@@ -287,11 +314,63 @@ def _verify(f: dict, read_from: Path, write=None) -> None:
     got = {"md5": md5.hexdigest(), "sha256": sha256.hexdigest()}
     for alg in DIGESTS:
         if f["evidence"].get(alg) and f["evidence"][alg] != got[alg]:
+            name = {"sha256": "SHA-256", "md5": "MD5"}[alg]
             raise ExportFailed(
-                f"{f['rel']} isn't the file in the inventory: its {alg.upper()} differs, so "
-                "it has changed since; check the batch again before packaging it"
+                f"{f['rel']} isn't the file in the inventory: its {name} differs, so it has "
+                "changed since; check the batch again, reading every file again (a quick "
+                "check keeps the old checksum of a file whose size and date are the same)"
             )
     f.update(got, verified=[a for a in DIGESTS if f["evidence"].get(a)])
+
+
+def _stage(f: dict, dst: Path) -> bool:
+    """Put a payload file in an object's folder and verify it there. A hard link where it can
+    be (no second copy), then the placed file is read; otherwise a copy, verified in the same
+    read that makes it. Returns whether it was copied. Each placed file's state is kept, to
+    be checked again with the rest of its object before the object is put in place."""
+    try:
+        os.link(f["path"], dst)
+        copied = False
+    except OSError:  # another drive, or a link not allowed: copy it instead
+        copied = True
+    if copied:
+        try:
+            out = _open_out(dst)
+        except OSError as e:
+            raise ExportFailed(
+                f"{f['rel']} couldn't be written to the package ({dst.parent}): {e.strerror or e}"
+            ) from None
+        with out:
+            _verify(f, f["path"], out.write, written_to=str(dst.parent))
+    else:
+        _verify(f, dst)
+    try:
+        f["staged"] = (dst, _snapshot(dst))
+    except OSError as e:
+        raise ExportFailed(
+            f"{f['rel']} couldn't be read in the package: {e.strerror or e}"
+        ) from None
+    return copied
+
+
+def _recheck(files: list[dict]) -> None:
+    """Just before an object's folder is put in place: every file placed in it is still as it
+    was when it was verified. A link is the batch's own file, so a file rewritten while the
+    rest of its object was read (even with its date put back) would otherwise go out under
+    the checksums of its earlier bytes."""
+    for f in files:
+        placed, then = f["staged"]
+        try:
+            now = _snapshot(placed)
+        except OSError as e:
+            raise ExportFailed(
+                f"{f['rel']} couldn't be read in the package: {e.strerror or e}"
+            ) from None
+        if now != then:
+            raise ExportFailed(
+                f"{f['rel']} changed after it was verified, while the rest of its object was "
+                "packaged; check the batch again"
+            )
 
 
 def _fixity(files: list[dict]) -> str:
@@ -320,47 +399,106 @@ def _written(identifier, title, mods_el, files, events, creator, date, ids) -> d
     }
 
 
-def _earlier(final: Path, form: str, manifest: Path, files: list[dict]) -> str:
-    """What became of an earlier run's package of an object that failed now: kept as it was,
-    or, where its files are hard links to the batch's, changed along with the batch."""
-    if not (final.exists() or (form == "manifests" and manifest.exists())):
+def _recorded(final: Path, form: str, manifest: Path) -> dict[Path, str] | None:
+    """An earlier package's payload files and the SHA-256 it records for each, from its own
+    checksum list: the zip's checksums.sha256, the object manifest, or the transfer's
+    checksum.sha256. None if it can't be read."""
+    try:
+        if form == "zips":
+            with zipfile.ZipFile(final) as z:
+                text = z.read("checksums.sha256").decode("utf-8")
+            return {Path(n): d for d, n in (ln.split("  ", 1) for ln in text.splitlines())}
+        if form == "archivematica":
+            text = (final / "metadata" / "checksum.sha256").read_text(encoding="utf-8")
+            return {final / n: d for d, n in (ln.split("  ", 1) for ln in text.splitlines())}
+        found = {}
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            cells = line.split(" | ")
+            if not line.startswith("#") and len(cells) > 5:
+                found[final / cells[5]] = cells[2]
+        return found
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        return None
+
+
+def _earlier(final: Path, form: str, manifest: Path) -> str:
+    """What became of an earlier run's package of an object that failed now, judged by its
+    own checksums: a zip holds its own copies; a manifest's or transfer's files are links to
+    the batch's, so one rewritten in place since changed the package too."""
+    if not final.exists():
         return ""
-    shared = []
-    if final.is_dir():  # manifests and transfers link their files to the batch's
-        for f in files:
-            for old in final.rglob(f["name"]):
-                try:
-                    if old.samefile(f["path"]):
-                        shared.append(f["rel"])
-                except OSError:
-                    continue
-    if shared:
+    recorded = _recorded(final, form, manifest)
+    if recorded is None:
         return (
-            f"; the package from an earlier run shares {', '.join(sorted(set(shared)))} with "
-            "the batch (a hard link), so it changed too and no longer matches its own "
-            "checksums: don't use it"
+            "; there is a package from an earlier run, but its checksums can't be read: "
+            "don't use it"
+        )
+    if form == "zips":  # its own copies; reading them all again would prove nothing new
+        damaged = []
+    else:
+        damaged = []
+        for path, digest in recorded.items():
+            try:
+                ok = _hash(path, "sha256") == digest
+            except OSError:
+                ok = False
+            if not ok:
+                damaged.append(path.name)
+    if damaged:
+        return (
+            f"; the package from an earlier run no longer matches its own checksums "
+            f"({', '.join(sorted(damaged))} changed, through the link it shares with the "
+            "batch's file): don't use it"
         )
     return "; the package from an earlier run is unchanged, and not in this batch"
 
 
-def _swap_in(built: Path, final: Path) -> None:
-    """Put a package built under a temporary name in place of any earlier one."""
-    if final.is_dir():
-        old = final.with_name(f".{final.name}.old")
-        if old.exists():
-            shutil.rmtree(old)
-        final.rename(old)
-        built.rename(final)
-        shutil.rmtree(old)
-    else:
-        os.replace(built, final)
+def _move(src: Path, dst: Path) -> None:
+    """One rename (a file or a folder): the step putting a package in place is made of."""
+    os.replace(src, dst)
+
+
+def _publish(pairs: list[tuple[Path, Path]]) -> None:
+    """Put a package built under temporary names in place: each (built, final) pair, all or
+    none. An earlier package is moved aside first and deleted only once every part is in
+    place; if any step fails, what was put in place is removed and the earlier package
+    moved back, so a manifest's folder and its .checkm never come from different runs."""
+    aside: list[tuple[Path, Path | None]] = []  # (final, where its earlier version went)
+    placed: list[Path] = []
+    try:
+        for built, final in pairs:
+            backup = None
+            if final.exists():
+                backup = final.with_name(f".{final.name}.old")
+                _discard(backup)
+                _move(final, backup)
+            aside.append((final, backup))
+            _move(built, final)
+            placed.append(final)
+    except OSError as e:
+        restored = True
+        for final in reversed(placed):
+            _discard(final)
+        for final, backup in reversed(aside):
+            if backup is not None:
+                try:
+                    _move(backup, final)
+                except OSError:
+                    restored = False
+        raise ExportFailed(
+            f"the package couldn't be put in place: {e.strerror or e}"
+            + ("" if restored else f"; the earlier package is in {aside[0][1]}, put it back")
+        ) from None
+    for _, backup in aside:
+        if backup is not None:
+            _discard(backup)
 
 
 def _discard(*paths: Path) -> None:
     for path in paths:
-        if path.is_dir():
+        if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
-        elif path.exists():
+        elif path.exists() or path.is_symlink():
             path.unlink()
 
 
@@ -429,19 +567,6 @@ def erc(who: str, what: str, when: str, identifiers: list[str]) -> str:
     lines = ["erc:", f"who: {value(who)}", f"what: {value(what)}", f"when: {value(when)}"]
     lines += [f"where: {value(i)}" for i in identifiers if i] or ["where: (:unas)"]
     return "\n".join(lines) + "\n"
-
-
-def _place(src: Path, dst: Path) -> bool:
-    """dst as a hard link to src (no second copy), or a copy if that can't be done (another
-    drive). Returns whether it had to copy."""
-    if dst.exists() or dst.is_symlink():
-        dst.unlink()
-    try:
-        os.link(src, dst)
-        return False
-    except OSError:
-        shutil.copy2(src, dst)
-        return True
 
 
 def _first(row: dict, sheet: csvio.Sheet, names) -> str:
@@ -542,6 +667,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
     seen_names: dict[str, int] = {}  # package name -> row
     copied = held = 0
     overridden: list[dict] = []
+    failed: list[str] = []  # objects whose export failed: not packaged now, whatever before
     for line, row in zip(sheet.lines, sheet.rows, strict=True):
         names = split_names(row.get(files_col))
         oid = (row.get(oid_col) or "").strip() if oid_col else ""
@@ -673,8 +799,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
 
                 (built / folder).mkdir(parents=True)
                 for f in files:  # in a folder of the object's own: objects/IDENTIFIER/ in the AIP
-                    copied += _place(f["path"], built / folder / f["name"])
-                    _verify(f, built / folder / f["name"])
+                    copied += _stage(f, built / folder / f["name"])
                 made = _written(*written)
                 meta = built / "metadata"
                 (meta / "submissionDocumentation").mkdir(parents=True)
@@ -690,7 +815,8 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
                 for name in ("mets.xml", "mods.xml"):
                     (meta / "submissionDocumentation" / name).write_bytes(made[name])
                 checksum = f"sha-256:{_hash(meta / 'checksum.sha256', 'sha256')}"
-                _swap_in(built, final)
+                _recheck(files)
+                _publish([(built, final)])
                 report.append(
                     {
                         **rec,
@@ -709,10 +835,15 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
             if form == "zips":
                 with zipfile.ZipFile(built, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
                     for f in files:  # at the zip's root: Merritt keeps a zip's paths as they are
-                        info = zipfile.ZipInfo.from_file(f["path"], f["name"])
+                        try:
+                            info = zipfile.ZipInfo.from_file(f["path"], f["name"])
+                        except OSError as e:
+                            raise ExportFailed(
+                                f"{f['rel']} couldn't be read: {e.strerror or e}"
+                            ) from None
                         info.compress_type = zipfile.ZIP_STORED
                         with z.open(info, "w") as entry:  # hashed as it's written
-                            _verify(f, f["path"], entry.write)
+                            _verify(f, f["path"], entry.write, written_to=final.name)
                     made = _written(*written)
                     made["checksums.sha256"] = "".join(
                         f"{f['sha256']}  {f['name']}\n" for f in files
@@ -721,13 +852,12 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
                         z.writestr(name, data)
                 algorithm, digest = "md5", _hash(built, "md5")
                 size = built.stat().st_size
-                _swap_in(built, final)
+                _publish([(built, final)])  # a zip holds its own copies: nothing to recheck
                 target = final
             else:
                 built.mkdir(parents=True)
                 for f in files:
-                    copied += _place(f["path"], built / f["name"])
-                    _verify(f, built / f["name"])
+                    copied += _stage(f, built / f["name"])
                 listed = [(f["name"], f["sha256"], f["size"], f["mime"]) for f in files]
                 for name, data in _written(*written).items():
                     (built / name).write_bytes(data)
@@ -759,11 +889,20 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
                 algorithm, digest = "sha-256", _hash(built_manifest, "sha256")
                 size = built_manifest.stat().st_size
                 target = out / f"{folder}.checkm"
-                _swap_in(built, final)  # the files first, then the manifest that lists them
-                _swap_in(built_manifest, target)
+                _recheck(files)
+                _publish([(built, final), (built_manifest, target)])  # both, or neither
+        except OSError as e:  # writing the package itself: the source reads are caught above
+            _discard(built, built_manifest)
+            problem = f"the package couldn't be written: {e.strerror or e}"
+            problem += _earlier(final, form, out / f"{folder}.checkm")
+            report.append({**rec, "problem": problem, "fixity": ""})
+            failed.append(identifier)
+            log(f"skip  {identifier}: {problem}")
+            continue
         except ExportFailed as e:
             _discard(built, built_manifest)
-            problem = str(e) + _earlier(final, form, out / f"{folder}.checkm", files)
+            problem = str(e) + _earlier(final, form, out / f"{folder}.checkm")
+            failed.append(identifier)
             report.append({**rec, "problem": problem, "fixity": ""})
             log(f"skip  {identifier}: {problem}")
             continue
@@ -834,7 +973,8 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
         its = "their" if held != 1 else "its"
         log(f"{held} object{'s' if held != 1 else ''} on hold until {its} issues are resolved; "
             "see outstanding.csv")  # fmt: skip
-    result = {"made": made, "problems": len(report) - made, "manifests": batches}
+    result = {"made": made, "problems": len(report) - made, "manifests": batches,
+              "failed": failed}  # fmt: skip
     if hold is not None:
         result.update(held=held, overridden=overridden)
     return result

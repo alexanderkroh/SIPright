@@ -271,8 +271,10 @@ def guided(out_dir) -> dict:
     req = out_dir / "request.md"
     # Packaged objects, as recorded at each packaging; and objects' statuses with it.
     done = rec.get("packaged") or {}
+    failed = rec.get("package_failed") or {}
     for o in objs:
         o["packaged"] = done.get(o["object_id"])
+        o["package_failed"] = failed.get(o["object_id"])  # the last attempt, if it failed
     # Advice: warnings, which hold nothing, grouped by rule.
     found_rows = csvio.read(out_dir / "issues.csv") if (out_dir / "issues.csv").is_file() else []
     advice: dict[tuple, dict] = {}
@@ -423,13 +425,24 @@ def run_package(job: Job, folder: str, out: str, sheet: str, map_path: str, form
                               detail=f"packaged {o['object']}")  # fmt: skip
     rows, total = _rows(out_dir / "packages.csv")
     if (results / submission.RECORD).is_file():  # which objects are packaged, and when
-        done = submission.read(results).get("packaged") or {}
+        rec = submission.read(results)
+        done = rec.get("packaged") or {}
+        failed = rec.get("package_failed") or {}
         when = submission.now()
+        tried = set(result.get("failed", []))
         for row in csvio.read(out_dir / "packages.csv"):
+            oid = row["object_id"]
             if row.get("package"):
-                done[row["object_id"]] = {"when": when, "form": form, "package": row["package"],
-                                          "folder": str(out_dir.resolve())}  # fmt: skip
-        submission.update(results, packaged=done)
+                done[oid] = {"when": when, "form": form, "package": row["package"],
+                             "folder": str(out_dir.resolve())}  # fmt: skip
+                failed.pop(oid, None)
+            elif oid in tried:
+                # Its export failed: not packaged now, whatever an earlier run made. The
+                # earlier packaging is kept with the failure, as its history.
+                earlier = done.pop(oid, None) or (failed.get(oid) or {}).get("earlier")
+                failed[oid] = {"when": when, "form": form, "problem": row.get("problem", ""),
+                               "folder": str(out_dir.resolve()), "earlier": earlier}  # fmt: skip
+        submission.update(results, packaged=done, package_failed=failed)
     view = guided(results) if hold is not None else None
     return {**result, "out": str(out_dir.resolve()), "packages": rows, "total": total,
             "guided": view}  # fmt: skip

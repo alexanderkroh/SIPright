@@ -421,8 +421,10 @@ def test_a_failed_repackaging_isnt_left_marked_packaged(app, delivery, tmp_path,
     assert view["meap1234_reel_001"]["packaged"]
     assert call(app, "/api/submissions")[1]["submissions"][0]["packaged"] == 1
 
-    # Checked again, the file as it is now is on record; packaged, the failure is cleared
-    assert wait(app, call(app, "/api/run/check", body)[1])["status"] == "done"
+    assert "reading every file again" in failed["problem"]  # a quick check wouldn't do
+    # Checked again, every file read: the file as it is now is on record, and packaging it
+    # clears the failure
+    assert wait(app, call(app, "/api/run/check", {**body, "full": True})[1])["status"] == "done"
     assert wait(app, call(app, "/api/run/package", body)[1])["status"] == "done"
     rec = submission.read(out)
     assert set(rec["packaged"]) == {"meap1234_reel_001", "meap1234_tasc_001_a"}
