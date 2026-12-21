@@ -3,6 +3,11 @@
 **What it does.** Compares an inventory with a metadata spreadsheet, both ways round, and
 writes `orphans.csv`. Nothing is changed.
 
+Each row's `evidence` is what the finding is about, as JSON: the object as the sheet names it,
+the finding (without its row number, since rows move), and the files concerned with the
+SHA-256 the inventory recorded. A decision about the finding is bound to it (see
+[resolutions](resolutions.md)).
+
 ```sh
 sipright match inventory.csv --metadata sheet.xlsx --map profiles/meap/map.yaml -o orphans.csv
 sipright match inventory.csv --metadata sheet.csv --column "File Name" -o orphans.csv \

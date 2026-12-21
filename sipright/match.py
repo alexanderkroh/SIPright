@@ -11,6 +11,7 @@ names the files, which gives the number of files, and how objects are named; see
 objects.py for the ways a row can name its files.
 """
 
+import json
 from pathlib import PurePosixPath
 
 import yaml
@@ -18,7 +19,7 @@ import yaml
 from sipright import csvio
 from sipright.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
 
-FIELDS = ["status", "name", "path", "row", "detail"]
+FIELDS = ["status", "name", "path", "row", "detail", "evidence"]
 
 
 def settings(map_path=None, column=None) -> dict:
@@ -39,6 +40,16 @@ def _count(value: str):
         return int(float(value))
     except (TypeError, ValueError):
         return None
+
+
+def evidence(obj, finding: str, files: list[dict]) -> str:
+    """What a finding is about, for binding a decision to it: the object (as the sheet names
+    it), the finding without the sheet row it was on (rows move), and the files concerned,
+    each with the checksum the inventory recorded ("" if it couldn't read the file)."""
+    members = sorted({(f["path"], f.get("sha256") or "") for f in files})
+    return json.dumps({"object": obj or "", "finding": finding,
+                       "members": [list(m) for m in members]},
+                      sort_keys=True, ensure_ascii=False, separators=(",", ":"))  # fmt: skip
 
 
 def run(
@@ -89,6 +100,7 @@ def run(
                         "name": name,
                         "row": line,
                         "detail": f"named in row {line} of the metadata, not found on disk",
+                        "evidence": evidence(name, "not found on disk", []),
                     }
                 )
                 continue
@@ -100,6 +112,7 @@ def run(
                         "path": r["path"],
                         "row": line,
                         "detail": f"{len(hit.files)} files share this name",
+                        "evidence": evidence(name, f"{len(hit.files)} files share this name", [r]),
                     }
                     for r in hit.files
                 ]
@@ -119,12 +132,14 @@ def run(
                             "path": folder,
                             "row": line,
                             "detail": f"the object's folder is called {fname}, not {name}",
+                            "evidence": evidence(name, f"folder {fname}", hit.files),
                         }
                     )
                 for problem in sequence_problems(hit.sequences, leading_zero):
                     rows.append(
-                        {"status": "numbering", "name": name, "row": line, "detail": problem}
-                    )
+                        {"status": "numbering", "name": name, "row": line, "detail": problem,
+                         "evidence": evidence(name, problem, hit.files)}
+                    )  # fmt: skip
             found_here += hit.files
             for r in hit.files + hit.companions:
                 claimed.setdefault(r["path"], line)
@@ -137,6 +152,9 @@ def run(
                         "name": row.get(files_col),
                         "row": line,
                         "detail": f"{count_col.strip()} is {row.get(count_col)!r}, not a number",
+                        "evidence": evidence(
+                            row.get(files_col), f"count {row.get(count_col)!r}", found_here
+                        ),
                     }
                 )
             elif found_here and want != len(found_here):
@@ -146,6 +164,7 @@ def run(
                         "name": row.get(files_col),
                         "row": line,
                         "detail": f"the sheet says {want}, found {len(found_here)}",
+                        "evidence": evidence(row.get(files_col), f"count {want}", found_here),
                     }
                 )
     orphans = [r for r in files if r["path"] not in claimed]
@@ -155,6 +174,7 @@ def run(
             "name": PurePosixPath(r["path"]).name,
             "path": r["path"],
             "detail": "on disk, but no metadata row names it",
+            "evidence": evidence("", "no metadata", [r]),
         }
         for r in sorted(orphans, key=lambda r: r["path"])
     ] + rows

@@ -60,7 +60,8 @@ def test_issues_group_files_by_rule_with_one_resolution_each(results):
     # The profile marks pyramid TIFFs a curatorial decision.
     assert found["image-images-in-file"]["resolution"] == "decision"
     # Duplicates, files without metadata and wrong counts are the curator's to decide.
-    assert found["duplicate-1"]["resolution"] == "decision"
+    (dup,) = [i for i in found if i.startswith("duplicate-")]  # named by its contents
+    assert found[dup]["resolution"] == "decision"
     assert found["no-metadata"]["resolution"] == "decision"
     assert found["file-count-meap1234-bk-001"]["resolution"] == "decision"
     # Two badly named files, only one of which can be renamed safely: not a safe fix as a
@@ -167,9 +168,12 @@ def test_objects_with_open_issues_are_held_and_the_rest_packaged(results, delive
     assert report["meap1234_bk_002"]["problem"].startswith("on hold: open issue")
     assert report["meap1234_bk_003"]["problem"].startswith("on hold: open issue")
     # meap1234_ph_0001.tif has a copy: the object waits for the duplicate to be decided.
-    assert report["meap1234_ph_0001"]["problem"] == "on hold: open issue duplicate-1"
+    (dup,) = {
+        r["issue"] for r in csvio.read(results / "outstanding.csv") if r["rule"] == "duplicate"
+    }
+    assert report["meap1234_ph_0001"]["problem"] == f"on hold: open issue {dup}"
     assert report["meap1234_tasc_001_a"]["package"]  # nothing open: packaged
-    resolve.decide(results, "duplicate-1", recommended=True)
+    resolve.decide(results, dup, recommended=True)
     main(["package", str(delivery), "--metadata", str(sheet), "--map", str(MAP),
           "--inventory", str(inv), "-o", str(out)])  # fmt: skip
     report = {r["object_id"]: r for r in csvio.read(out / "packages.csv")}
@@ -332,7 +336,7 @@ def test_renumbered_requirements_keep_their_own_decisions(tmp_path):
     b.check()
     by_file = {x["file"]: x["issue"] for x in b.rows_of()}
     b.decide(by_file["z.tif"], accept=True)  # the too-high one
-    assert b.open() == {"a.tif"}
+    assert b.check().open() == {"a.tif"}
     b.rules = [high, low]
     b.rows = {"z.tif": b.rows["z.tif"], "a.tif": b.rows["a.tif"]}
     b.check()
@@ -483,3 +487,33 @@ def test_the_cli_and_the_app_bind_decisions_alike(tmp_path):
         assert b.check().open() == set()
         b.file("p2.tif").check()
         assert b.open() == {"p2.tif"}, how
+
+
+def test_a_changed_recommendation_needs_a_new_decision(tmp_path):
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("small1.tif", "s").file("small2.tif", "s").check()
+    (issue,) = {x["issue"] for x in b.rows_of()}
+    b.decide(issue, recommended=True)
+    assert b.check().open("duplicate") == set()
+    b.file("s.tif", "s").check()  # a better copy to keep: small1 is now to be quarantined
+    rec = {x["file"]: x["recommended"] for x in b.rows_of()}
+    assert rec["small1.tif"] == rec["small2.tif"] == "quarantine this copy"
+    assert b.open("duplicate") == {"s.tif", "small1.tif"}  # small2's stays decided
+
+
+def test_duplicate_groups_are_named_by_a_prefix_no_other_group_shares():
+    a, b = "ab12cd34" + "0" * 56, "ab12cd34" + "1" * 56
+    names = resolve._prefixes({a, b, "f" * 64})
+    assert names == {a: a[:9], b: b[:9], "f" * 64: "f" * 9}  # they differ at the 9th
+    assert resolve._prefixes({a, "f" * 64}) == {a: a[:8], "f" * 64: "f" * 8}
+
+
+def test_findings_checked_before_requirements_were_recorded_cant_be_closed(tmp_path):
+    b = Batch(tmp_path).file("p1.tif").check()
+    rows = csvio.read(b.r / "issues.csv")
+    csvio.write(b.r / "issues.csv", rows, [f for f in check.FIELDS if f != "requirement"])
+    with pytest.raises(ValueError, match="earlier SIPright"):
+        b.decide("image-dpi", accept=True)
+    assert not (b.r / submission.DECISIONS).exists()
+    b.decide("image-dpi", as_="producer", reason="ask for a rescan")  # triage still works

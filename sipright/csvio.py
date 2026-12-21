@@ -9,9 +9,17 @@ columns found whatever their case or spacing, or a "*" marking them required.
 import csv
 import datetime
 import re
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+# A cell can be longer than csv's default limit (131,072 characters): a decision about a whole
+# issue records every file it covers, with its checksum, in one row, so that the row is
+# written, and kept or lost, whole. Spreadsheets cut a cell at 32,767 characters, so a
+# decisions.csv that large shouldn't be edited in one.
+FIELD_LIMIT = min(sys.maxsize, 2**31 - 1)
+csv.field_size_limit(FIELD_LIMIT)
 
 
 def read(path: Path) -> list[dict[str, str]]:

@@ -21,7 +21,9 @@ from sipright import csvio, producers
 
 RECORD = "submission.json"
 DECISIONS = "decisions.csv"
-DECISION_FIELDS = ["when", "issue", "action", "resolution", "files", "reason", "by", "detail"]
+DECISION_FIELDS = ["when", "issue", "action", "resolution", "files", "reason", "by", "detail",
+                   "evidence_version", "members", "profile"]  # fmt: skip
+EVIDENCE_VERSION = "1"  # how members is written; rows without it predate binding (#16)
 ACTIONS = ("resolution", "accept", "recommended", "split", "request sent", "override")
 KEYS = ("producer", "contact", "origin", "reviewer", "status", "requested_on", "remind_on")
 
@@ -78,7 +80,10 @@ def decisions(folder) -> list[dict]:
 
 
 def decide(folder, issue: str, action: str, files=(), resolution="", reason="", by="",
-           detail="") -> dict:  # fmt: skip
+           detail="", members=None, profile="") -> dict:  # fmt: skip
+    """Append a decision. members: the findings it covers, as they were when it was made
+    (see resolve.evidence); profile: the checksum of the profile they were checked against,
+    for provenance."""
     if action not in ACTIONS:
         raise ValueError(f"a decision is one of {', '.join(ACTIONS)}, not {action!r}")
     row = {
@@ -90,7 +95,11 @@ def decide(folder, issue: str, action: str, files=(), resolution="", reason="", 
         "reason": reason,
         "by": by or reviewer(folder),
         "detail": detail,
-    }
+        "evidence_version": EVIDENCE_VERSION if members is not None else "",
+        "members": json.dumps(members, ensure_ascii=False, separators=(",", ":"))
+        if members is not None else "",
+        "profile": profile,
+    }  # fmt: skip
     p = Path(folder) / DECISIONS
     rows = [*decisions(folder), row]
     csvio.write(p, rows, DECISION_FIELDS)

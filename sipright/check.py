@@ -7,6 +7,7 @@ set to 300 dpi, one batch saved as JPEG.
 """
 
 import fnmatch
+import json
 import re
 from collections import Counter
 from pathlib import PurePosixPath
@@ -15,7 +16,21 @@ import yaml
 
 from sipright import csvio, materials
 
-FIELDS = ["path", "kind", "material", "rule", "expected", "found", "severity", "why"]
+FIELDS = ["path", "kind", "material", "rule", "expected", "found", "severity", "why",
+          "requirement"]  # fmt: skip
+SHOWN = ("expected", "why", "severity", "resolution", "ask")  # words, not the requirement
+
+
+def requirement(**parts) -> str:
+    """The requirement a file was checked against, as it took effect: the constraint's own
+    values (a rule's ``expected`` is only how it's described), canonical JSON, so a decision
+    about a finding can tell when the requirement behind it has changed."""
+    return json.dumps(parts, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _required(kind_name: str, kind: dict, rule: dict) -> str:
+    return requirement(kind=kind_name, match=kind.get("match") or {},
+                       rule={k: v for k, v in rule.items() if k not in SHOWN})  # fmt: skip
 
 
 def load(spec_path) -> dict:
@@ -91,7 +106,7 @@ def _name_rules(spec: dict) -> dict:
     return rules
 
 
-def _issue(row, rule, expected, found, severity, why, kind=None):
+def _issue(row, rule, expected, found, severity, why, kind=None, required=None):
     return {
         "path": row["path"],
         "kind": kind or row.get("kind"),
@@ -101,6 +116,7 @@ def _issue(row, rule, expected, found, severity, why, kind=None):
         "found": found,
         "severity": severity,
         "why": why,
+        "requirement": requirement(rule=rule, **(required or {})),
     }
 
 
@@ -119,6 +135,7 @@ def _names(row: dict, spec: dict, rules: dict):
                 bad,
                 r.get("severity", "warning"),
                 r.get("why", "Folder names without spaces, accents or symbols"),
+                required={"pattern": r["pattern"]},
             )
     if "files" in rules:
         r = rules["files"]
@@ -130,6 +147,7 @@ def _names(row: dict, spec: dict, rules: dict):
                 p.name,
                 r.get("severity", "warning"),
                 r.get("why", "Names without spaces, accents or symbols"),
+                required={"pattern": r["pattern"]},
             )
     depth = names.get("max_depth")
     if depth is not None and len(folders) > depth:
@@ -140,6 +158,7 @@ def _names(row: dict, spec: dict, rules: dict):
             "/".join(folders),
             names.get("depth_severity", "error"),
             "Folders inside folders slow ingest down",
+            required={"max_depth": depth},
         )
 
 
@@ -149,9 +168,16 @@ def issues(rows: list[dict], spec: dict):
     for row in rows:
         path = row["path"]
         base = PurePosixPath(path).name
-        if any(fnmatch.fnmatch(base, g) for g in clutter):
+        glob = next((g for g in clutter if fnmatch.fnmatch(base, g)), None)
+        if glob is not None:
             yield _issue(
-                row, "system file", "not delivered", base, "warning", "Operating-system clutter"
+                row,
+                "system file",
+                "not delivered",
+                base,
+                "warning",
+                "Operating-system clutter",
+                required={"pattern": glob},
             )
             continue
         if row.get("error"):
@@ -179,6 +205,7 @@ def issues(rows: list[dict], spec: dict):
                         "found": broken[1],
                         "severity": rule.get("severity", "error"),
                         "why": rule.get("why", ""),
+                        "requirement": _required(kind_name, kind, rule),
                     }
     yield from _pairs(rows, spec)
     yield from _object_folders(rows, spec)
@@ -211,6 +238,7 @@ def _object_folders(rows: list[dict], spec: dict):
                     obj,
                     rule.get("severity", "error"),
                     "An object's folder holds only that object's files",
+                    required={"sequence": seq.pattern},
                 )
 
 
@@ -244,7 +272,10 @@ def _pairs(rows: list[dict], spec: dict):
                             "found": "none",
                             "severity": pairs.get("severity", "error"),
                             "why": "Preservation and access files go in pairs",
-                        }
+                            "requirement": requirement(
+                                rule=f"{missing} copy", kind=kind_name,
+                                preservation=sorted(pres), access=sorted(acc)),
+                        }  # fmt: skip
 
 
 def run(inventory, spec_path, out, log=print, metadata=None, map_path=None) -> Counter:
@@ -269,6 +300,8 @@ def run(inventory, spec_path, out, log=print, metadata=None, map_path=None) -> C
                    "assumed": "assumed: nothing said"}[s["source"]]  # fmt: skip
             log(f"  {s['files']:>6,}  {s['label']}, {how}")
     found += list(issues(rows, spec))
+    for i in found:  # anything else (a material warning): its rule and what it expected
+        i.setdefault("requirement", requirement(rule=i["rule"], expected=i.get("expected", "")))
     csvio.write(out, found, FIELDS)
     counts = Counter((i["severity"], i["rule"]) for i in found)
     bad = len({i["path"] for i in found if i["severity"] == "error"})
