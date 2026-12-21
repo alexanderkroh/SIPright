@@ -227,6 +227,7 @@
   .issue + .issue { border-top: 1px solid #edf0f1; }
   .issue h3 { margin: 0; font-size: 0.98rem; }
   .issue .ask { margin: 0; }
+  .issue .review-note, .notices p { margin: 0.3rem 0 0; color: var(--muted, inherit); font-size: 0.92em; }
   .issue .why { margin: 0; color: var(--slate); font-size: 0.88rem; }
   .issue .files { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap;
                   gap: 0.2rem 0.9rem; }
@@ -849,6 +850,10 @@ function outstanding(box) {
     h("div", { class: "chips" }, ["producer", "fix", "decision"].map((r) =>
       by(r).length ? h("span", { class: `chip ${r}` }, plural(by(r).length, RES[r].chip, RES[r].chips)) : null)));
   }
+  if ((v.notices || []).length) {
+    box.append(h("section", { class: "res notices" }, h("h2", {}, "Earlier decisions to review"),
+      v.notices.map((n) => h("p", {}, cap(n)))));
+  }
   if (by("producer").length) {
     const sent = by("producer").every((i) => i.requested);
     box.append(h("section", { class: "res producer" },
@@ -889,9 +894,12 @@ function outstanding(box) {
   closedList(box, v);
 }
 function issueCard(i, kids) {
+  // Why files need review again: an earlier decision that no longer applies, a stale report, a renamed file
+  const notes = [...new Set(i.rows.filter((r) => r.note && i.open.includes(r.file)).map((r) => r.note))];
   return h("div", { class: "issue" }, h("h3", {}, issueTitle(i), i.requested ? h("span", { class: "badge req" }, "Requested") : null,
     i.open.length < i.files.length ? h("span", { class: "badge" }, `${fmt(i.open.length)} of ${fmt(i.files.length)} open`) : null),
-  ...kids);
+  ...kids, ...notes.slice(0, 3).map((n) => h("p", { class: "review-note" }, cap(n))),
+  notes.length > 3 ? h("p", { class: "review-note" }, `${plural(notes.length - 3, "more note")} in outstanding.csv`) : null);
 }
 // The rest of what can be decided about an issue: accept, another resolution, part of it
 function more(i) {

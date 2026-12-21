@@ -126,7 +126,8 @@ def test_check_then_package_through_the_page(app, delivery, tmp_path, needs_ffmp
     objects = {x["object_id"]: x for x in p["guided"]["objects"]}
     assert {k for k, x in objects.items() if x["status"] == "ready"} == {
         "meap1234_tasc_001_a", "meap1234_reel_001"}  # fmt: skip
-    assert objects["meap1234_ph_0001"]["issues"] == ["duplicate-1"]
+    (dup,) = objects["meap1234_ph_0001"]["issues"]
+    assert dup.startswith("duplicate-")  # named by its contents
     # An override, with its reason, packages them anyway, and is recorded
     job = wait(app, call(app, "/api/run/package", {
         "folder": str(delivery), "out": str(out), "sheet": str(sheet), "map_path": d["map"],
@@ -316,7 +317,8 @@ def test_a_submission_through_the_guided_view(app, delivery, tmp_path, monkeypat
     assert v["producer"]["name"] == "Coast Archive" and v["reviewer"] == "Alex"
     assert v["record"]["origin"] == "drive 7" and v["standard"].startswith("MEAP")
     res = {i["issue"]: i for i in v["issues"]}
-    assert res["image-dpi"]["resolution"] == "producer" and res["duplicate-1"]["open"]
+    (dup,) = [i for i in res if i.startswith("duplicate-")]
+    assert res["image-dpi"]["resolution"] == "producer" and res[dup]["open"]
     assert v["fix_ids"]  # the safe fixes, ready to apply
     assert {o["object_id"]: o["status"] for o in v["objects"]}["meap1234_tasc_001_a"] == "ready"
 
@@ -325,10 +327,10 @@ def test_a_submission_through_the_guided_view(app, delivery, tmp_path, monkeypat
         ("Batch 07", "Coast Archive", "issues open")]  # fmt: skip
     assert call(app, f"/api/guided?out={quote(str(out))}")[1]["out"] == str(out)
 
-    status, v = call(app, "/api/decide", {"out": str(out), "issue": "duplicate-1",
+    status, v = call(app, "/api/decide", {"out": str(out), "issue": dup,
                                           "action": "recommended"})  # fmt: skip
     assert status == 200
-    assert not {i["issue"]: i for i in v["issues"]}["duplicate-1"]["open"]
+    assert not {i["issue"]: i for i in v["issues"]}[dup]["open"]
     assert v["decisions"][-1]["by"] == "Alex"
     status, err = call(app, "/api/decide", {"out": str(out), "issue": "image-dpi",
                                             "action": "accept"})  # fmt: skip

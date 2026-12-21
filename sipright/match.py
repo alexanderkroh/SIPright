@@ -11,6 +11,7 @@ names the files, which gives the number of files, and how objects are named; see
 objects.py for the ways a row can name its files.
 """
 
+import json
 from pathlib import PurePosixPath
 
 import yaml
@@ -18,7 +19,7 @@ import yaml
 from sipright import csvio
 from sipright.objects import DEFAULT_SEQUENCE, Index, sequence_problems, split_names
 
-FIELDS = ["status", "name", "path", "row", "detail"]
+FIELDS = ["status", "name", "path", "row", "detail", "evidence"]
 
 
 def settings(map_path=None, column=None) -> dict:
@@ -41,6 +42,29 @@ def _count(value: str):
         return None
 
 
+def identity(row: dict, files_col, oid_col, local_col) -> str:
+    """The identifier packaging gives a row's object (package.objects, package.run): its
+    object_id, the file's name when that column names the files, or else its local_id; ""
+    if it has none."""
+    names = split_names(row.get(files_col))
+    oid = (row.get(oid_col) or "").strip() if oid_col else ""
+    if oid_col == files_col:
+        oid = PurePosixPath(names[0]).stem if len(names) == 1 and "." in names[0] else oid
+    local = (row.get(local_col) or "").strip() if local_col else ""
+    return oid or local
+
+
+def evidence(obj: dict, finding: str, files: list[dict]) -> str:
+    """What a finding is about, for binding a decision to it: the object (its identifier, as
+    packaging gives it, and the names its row gives; not the row's number, since rows move),
+    the finding, and the files concerned, each with the checksum the inventory recorded (""
+    if it couldn't read the file)."""
+    members = sorted({(f["path"], f.get("sha256") or "") for f in files})
+    return json.dumps({"object": obj, "finding": finding,
+                       "members": [list(m) for m in members]},
+                      sort_keys=True, ensure_ascii=False, separators=(",", ":"))  # fmt: skip
+
+
 def run(
     inventory,
     metadata,
@@ -58,6 +82,7 @@ def run(
     )
     files_col = sheet.require(cfg["files"])
     count_col = sheet.require(cfg["count"]) if cfg.get("count") else None
+    oid_col, local_col = sheet.column(cfg.get("object_id")), sheet.column(cfg.get("local_id"))
     seq_cfg = cfg.get("sequence") or {}
     leading_zero = bool(seq_cfg.get("leading_zero"))
 
@@ -79,6 +104,8 @@ def run(
     rows, names = [], 0
     for line, row in zip(sheet.lines, sheet.rows, strict=True):
         found_here = []
+        obj = {"id": identity(row, files_col, oid_col, local_col),
+               "names": row.get(files_col) or ""}  # fmt: skip
         for name in split_names(row.get(files_col)):
             names += 1
             hit = index.resolve(key(name) if ignore_extension else name)
@@ -89,6 +116,7 @@ def run(
                         "name": name,
                         "row": line,
                         "detail": f"named in row {line} of the metadata, not found on disk",
+                        "evidence": evidence({**obj, "name": name}, "not found on disk", []),
                     }
                 )
                 continue
@@ -100,6 +128,9 @@ def run(
                         "path": r["path"],
                         "row": line,
                         "detail": f"{len(hit.files)} files share this name",
+                        "evidence": evidence(
+                            {**obj, "name": name}, f"{len(hit.files)} files share this name", [r]
+                        ),
                     }
                     for r in hit.files
                 ]
@@ -119,12 +150,16 @@ def run(
                             "path": folder,
                             "row": line,
                             "detail": f"the object's folder is called {fname}, not {name}",
+                            "evidence": evidence(
+                                {**obj, "name": name}, f"folder {fname}", hit.files
+                            ),
                         }
                     )
                 for problem in sequence_problems(hit.sequences, leading_zero):
                     rows.append(
-                        {"status": "numbering", "name": name, "row": line, "detail": problem}
-                    )
+                        {"status": "numbering", "name": name, "row": line, "detail": problem,
+                         "evidence": evidence({**obj, "name": name}, problem, hit.files)}
+                    )  # fmt: skip
             found_here += hit.files
             for r in hit.files + hit.companions:
                 claimed.setdefault(r["path"], line)
@@ -137,6 +172,7 @@ def run(
                         "name": row.get(files_col),
                         "row": line,
                         "detail": f"{count_col.strip()} is {row.get(count_col)!r}, not a number",
+                        "evidence": evidence(obj, f"count {row.get(count_col)!r}", found_here),
                     }
                 )
             elif found_here and want != len(found_here):
@@ -146,6 +182,7 @@ def run(
                         "name": row.get(files_col),
                         "row": line,
                         "detail": f"the sheet says {want}, found {len(found_here)}",
+                        "evidence": evidence(obj, f"count {want}", found_here),
                     }
                 )
     orphans = [r for r in files if r["path"] not in claimed]
@@ -155,6 +192,7 @@ def run(
             "name": PurePosixPath(r["path"]).name,
             "path": r["path"],
             "detail": "on disk, but no metadata row names it",
+            "evidence": evidence({}, "no metadata", [r]),
         }
         for r in sorted(orphans, key=lambda r: r["path"])
     ] + rows

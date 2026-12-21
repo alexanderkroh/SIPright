@@ -62,7 +62,7 @@ One row per file per issue:
 
 | Column | |
 | --- | --- |
-| `issue` | The issue's ID, like `image-dpi` or `file-count-meap1234-bk-001`. It stays the same each time `outstanding` is run, so decisions keep applying. A split-off issue gets `.2`, `.3`... |
+| `issue` | The issue's ID, like `image-dpi`, `duplicate-3f2a9c1e` or `file-count-meap1234-bk-001`, for choosing what to decide. Issues for the same rule with different requirements are `-2`, `-3`... in the order they're found, and a duplicate group is named by the start of its checksum, so an ID can change from one check to the next; decisions don't depend on it (see below). A split-off issue gets `.2`, `.3`... |
 | `resolution` | producer, fix or decision |
 | `rule` | The rule (a spec field, a named rule, or a `match` status) |
 | `file` | The file; for an object-level issue with no file, the object's name |
@@ -70,6 +70,7 @@ One row per file per issue:
 | `recommended` | The request sentence, the fix, or the recommended option |
 | `status` | `open`; `requested` (a request was sent); `approved` (a fix approved, not yet made); `accepted` (accepted as it is); `decided` (the recommended option taken) |
 | `decided_by`, `reason` | Who made the last decision about the file, and why |
+| `note` | Why a file needs review again: a decision made before decisions were bound to their files, with who, when and why; or a clue that a decided file was renamed |
 
 `open`, `requested` and `approved` hold the file's object. `outstanding` also records the
 submission's status in `submission.json`: `issues open`, `waiting on producer` or `ready`. It
@@ -87,7 +88,68 @@ exits with 1 while any issue is open.
 | `--by NAME` | Who decided; by default the submission's reviewer, or your login name. |
 
 Every decision goes into `decisions.csv` in the results folder, with when, who, why, and
-the files it covers. Decisions are the curator's record of review, not changes to the files,
+the files it covers.
+
+**A decision covers what was reviewed, and nothing else.** With it, `decisions.csv` records
+each finding it covers (`members`, as JSON) as it was when the decision was made:
+
+- for a file: its path and the SHA-256 the inventory recorded, the rule, kind and material,
+  and the requirement as it took effect, with its actual values (`requirement` in
+  `issues.csv`; a rule's `expected` is only how it's described);
+- for a duplicate: the group's full SHA-256 and the copy's path;
+- for an object: its identifier as packaging gives it (`object_id`, or the file's name when
+  that column names the files, or `local_id`) and the names in its row, the finding, and its
+  files with their SHA-256s. Not the row's number: rows can be reordered.
+
+A decision applies to a finding only while all of that is the same. Accepting a whole issue
+accepts the files in it then: a file that fails the same rule later, a file replaced at the
+same path, a raised threshold (even with the same wording), or an object whose pages have
+changed is open again, for a decision of its own. Taking a recommended option also records
+what was recommended: a duplicate whose suggestion changes from keep to quarantine is open
+again. An edit elsewhere in the profile, or its rules in another order, changes nothing.
+`profile` records the checksum of the profile in force, as provenance.
+
+Accepting a file, or taking its recommended option, needs its checksum: a file the
+inventory couldn't read can't be accepted, since there'd be no record of what was. `decide`
+says which files, and records nothing; leave them out with `--file`, or inventory and check
+again. Changing a resolution, splitting, and requesting new files from the producer don't
+close anything, and work for them too.
+
+The checksum is the inventory's. A quick inventory reuses the checksum of a file whose size
+and modification time haven't changed, so a file replaced by another of the same size, with
+its time put back, would keep its decision; a full inventory reads every file again. The
+checksum is the one the inventory recorded, not a fresh reading at decision time.
+
+A file with the same contents as one decided under another name has a `note` saying so: a
+clue that it was renamed, for you to confirm by deciding again. It isn't decided for you.
+
+**A report older than the inventory decides nothing.** `issues.csv`, `duplicates.csv` and
+`orphans.csv` record the SHA-256 of each file they're about. If the inventory has been taken
+again since and a file has changed or gone, its findings are open, whatever was decided,
+with a `note` saying to check again, and can't be decided until they are: their objects stay
+on hold. No file is read to find this out; the inventory is compared with the reports.
+
+**Records are checked as they're read.** A finding's evidence must be about its own row in
+the report (its own file, or its own name and object, and its own rule); a decision that
+closes findings must meet the rules `decide` applied when it was made (every file bound to
+its contents, with a checksum). Anything else closes nothing: the file stays open, with a
+note, and the record stays in `decisions.csv`.
+
+**A reroute covers the files it was made for.** If an issue is changed to another resolution
+with `--as`, and a file fails the same rule later, the new file keeps the rule's own
+resolution, and the rerouted files become an issue of their own named for it, like
+`image-dpi-as-decision`, so each can be decided on its own.
+
+**Decisions made before SIPright recorded this** (a `decisions.csv` without
+`evidence_version`) close nothing now. Their files are open again, holding their objects,
+with a `note` of who decided, when and why, and whether for the whole issue or the file.
+Deciding again confirms it; the old decision stays in `decisions.csv`. An earlier decision
+whose issue no longer exists (duplicate groups were numbered, `duplicate-1`, and are now
+named by their checksum) isn't matched to anything: `outstanding` lists it, and the guided
+view shows it under "Earlier decisions to review", and open duplicates say why. Splits and requests
+sent that named their files still apply to those files, since neither closes anything.
+Results checked by an earlier SIPright need checking again before files can be accepted:
+`issues.csv` and `orphans.csv` then record what each finding was checked against. Decisions are the curator's record of review, not changes to the files,
 so they stay there: they aren't PREMIS events, and aren't packaged. Changes to the files are
 PREMIS events in `history.csv`, as before.
 
