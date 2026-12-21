@@ -69,12 +69,22 @@ log says why for each:
 - a move into or out of a path another move in the sheet also uses (moving `a` to `b` and
   `b` to `c`, say): what it finds would depend on the other;
 - a removal by a path that leads outside the collection through a link;
-- a move into a folder that's there but isn't a folder (a file of that name).
+- a move into a folder that's there but isn't a folder (a file of that name);
+- two actions where one's file is the other's, or one's file is a folder on the way to the
+  other's: a move to `kept` and another to `kept/sub`, or a move out of `_removed/b.tif`
+  when removing `b.tif` would quarantine it there. Two moves into the same new folder are
+  fine: making that folder changes nothing for either.
 
-Every removal, grouped or not, must still find the file that was there when the sheet was
-read. And a run never removes more than its preview showed: if a move the plan expected
-fails in the run (a disk error, a file changed since), the copy it was moving can't vouch
-for any removal until the sheet is previewed again. A sheet with no grouped removals runs in its own row order, as it always has.
+**One plan, decided first.** All of this is decided once, from the files as they are
+before anything is touched, and the same way for a preview and a run: which moves and
+removals may happen (a removal's quarantine slot must be free, a move's destination
+empty), where each file the sheet names will end up, and which copies may vouch for each
+removal. The run then does only what that plan allows, checked against the files as they
+are at that moment, which can only take things away. Every action must still find the
+file that was there when the sheet was read, and a keeper must be where the plan put it:
+if its move fails in the run (a disk error, a file changed since), it can't vouch until
+the sheet is previewed again. So, with the same sheet, files and `--delete`, **a run never
+removes anything its preview didn't show it would.** A sheet with no grouped removals runs in its own row order, as it always has.
 
 That is a change for one kind of sheet: one that removes a file and then, in a later row,
 moves another file onto its path, when the sheet also removes a duplicate. Before, the

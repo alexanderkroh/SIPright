@@ -1056,7 +1056,7 @@ def test_a_move_that_fails_in_the_run_doesnt_enable_a_removal(tmp_path, mode, or
     _, done = _apply(tmp_path, root, rows, mode)
     assert _authorized(preview, done)
     entry = done[("b.tif", "remove")]
-    assert entry["result"] == "skipped" and "preview again" in entry["detail"]
+    assert entry["result"] == "skipped" and "quarantine" in entry["detail"]
     assert (root / "b.tif").read_bytes() == COPY
 
 
@@ -1145,3 +1145,55 @@ def test_a_move_freeing_another_moves_destination_lets_nothing_through(tmp_path,
                                        ("a.tif", "b.tif", "kept.tif"))  # fmt: skip
     assert _authorized(preview, done), (preview, done)
     assert _valid_copies(root)
+
+
+def _random_sheet(rnd, names):
+    """A sheet shaped like the trouble found in review: a grouped removal of a copy, and
+    moves among copies, quarantine, a linked folder and paths inside one another."""
+    targets = ["kept", "kept/sub", "kept/a.tif", "alias/a.tif", "new.tif", "_removed/kept",
+               "_removed/kept/sub", "_removed/b.tif", "a.tif", "c.tif", "d/x.tif/y"]  # fmt: skip
+    sources = [*names, "_removed/b.tif", "alias/a.tif", "new.tif", "d/x.tif", "a.tif "]
+    rows = [{"path": rnd.choice(names), "action": "remove", "group": "1", "sha256": COPY_SHA}]
+    for _ in range(rnd.randint(1, 4)):
+        action = rnd.choice(["move", "move", "move", "remove", "keep", "rename"])
+        row = {"path": rnd.choice(sources), "action": action}
+        if action == "move":
+            row["target"] = rnd.choice(targets)
+        elif action == "rename":
+            row["target"] = rnd.choice(["z.tif", "b.tif", "a.tif "])
+        if rnd.random() < 0.6:
+            row.update(group="1", sha256=COPY_SHA)
+        rows.append(row)
+    rnd.shuffle(rows)
+    return rows
+
+
+@pytest.mark.parametrize("seed", range(400))
+def test_no_sheet_removes_more_than_its_preview_or_loses_the_last_copy(tmp_path, seed):
+    """Generated sheets over a batch with copies, a quarantined copy, an unrelated file and a
+    linked folder, previewed then run with the same --delete: the run removes nothing the
+    preview didn't show, and a group that loses a copy keeps one, out of quarantine."""
+    import random
+
+    rnd = random.Random(seed)
+    delete = rnd.random() < 0.5
+    root = _dupes(tmp_path, names=("a.tif", "b.tif", "c.tif", "_removed/b.tif"))
+    (root / "d").mkdir()
+    (root / "d" / "x.tif").write_bytes(b"not a copy")
+    (root / "kept").mkdir()
+    (root / "alias").symlink_to(root / "kept")
+    rows = _random_sheet(rnd, ["a.tif", "b.tif", "c.tif"])
+    sheet = tmp_path / "sheet.csv"
+    csvio.write(sheet, [{"group": "", "sha256": "", "target": "", **r} for r in rows],
+                APPLY_FIELDS)  # fmt: skip
+    logs = {}
+    for do in (False, True):
+        log = tmp_path / f"{do}.csv"
+        apply.run(root, sheet, log, do=do, delete=delete, **quiet)
+        logs[do] = csvio.read(log)
+    would = {(r["path"], r["action"]) for r in logs[False]
+             if r["action"] == "remove" and r["result"] == "would do"}  # fmt: skip
+    did = [r for r in logs[True] if r["action"] == "remove" and r["result"] == "done"]
+    assert {(r["path"], r["action"]) for r in did} <= would, (rows, logs)
+    if any("verified surviving copy" in r["detail"] for r in did):
+        assert _valid_copies(root), (rows, logs[True])
