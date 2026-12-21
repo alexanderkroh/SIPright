@@ -782,3 +782,36 @@ def test_a_closing_decision_without_a_checksum_closes_nothing(tmp_path):
     # Routing still applies as recorded
     b.decide("image-dpi", as_="producer", files=["b.tif"], reason="ask again")
     assert {x["file"]: x["resolution"] for x in b.check().rows_of()}["b.tif"] == "producer"
+
+
+# ---- #16, third review of PR #20 --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("spelling", ["A.TIF", "folder/a.tif", "a.tif"])
+def test_same_name_twice_binds_whatever_the_sheet_spelling(tmp_path, spelling):
+    """The matcher finds names whatever their case and folder; the evidence check must agree
+    with it, and still refuse evidence copied from another path."""
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("one/a.tif", "first").file("two/a.tif", "second")
+    b.sheet = [{"File Name": spelling, "Count": "2"}]
+    b.check()
+    (issue,) = {x["issue"] for x in b.rows_of() if x["rule"] == "same name twice"}
+    assert b.open("same name twice") == {"one/a.tif", "two/a.tif"}
+    b.decide(issue, accept=True, reason="two sides, both wanted")
+    assert b.check().open("same name twice") == set()  # replayed after a fresh check
+    assert b.check().open("same name twice") == set()  # and again
+    members = json.loads(submission.decisions(b.r)[0]["members"])
+    assert {m["object"]["name"] for m in members} == {spelling}  # the sheet's own spelling
+    b.file("two/a.tif", "second, rescanned").check()
+    assert b.open("same name twice") == {"two/a.tif"}
+    rows = csvio.read(b.r / "orphans.csv")
+    ev = {r["path"]: r["evidence"] for r in rows if r["status"] == "same name twice"}
+    for r in rows:
+        if r.get("path") == "two/a.tif":
+            r["evidence"] = ev["one/a.tif"]  # another file's evidence
+    csvio.write(b.r / "orphans.csv", rows, match.FIELDS)
+    resolve.run(b.r, log=lambda *_: None)
+    assert b.open("same name twice") == {"two/a.tif"}
+    with pytest.raises(ValueError, match=r"two/a\.tif"):
+        b.decide(issue, accept=True, files=["two/a.tif"])
