@@ -1,6 +1,7 @@
 """Each step against the untidy batch in conftest.py."""
 
 import hashlib
+import os
 import zipfile
 from pathlib import Path
 
@@ -589,3 +590,272 @@ def test_missing_inputs_are_explained_not_tracebacks(tmp_path, capsys):
     assert main(["dupes", str(tmp_path / "missing.csv")]) == 2
     err = capsys.readouterr().err
     assert "can't find" in err and "nowhere" in err and "Traceback" not in err
+
+
+# ---- #15: a duplicate is removed only while another verified copy survives -----------------
+
+COPY = b"the same scan " * 500
+COPY_SHA = hashlib.sha256(COPY).hexdigest()
+APPLY_FIELDS = ["group", "sha256", "path", "action", "target"]
+MODES = {"preview": {}, "quarantine": {"do": True}, "delete": {"do": True, "delete": True}}
+
+
+def _dupes(tmp_path, names=("keep.tif", "dupe.tif"), data=COPY):
+    root = tmp_path / "batch"
+    root.mkdir(exist_ok=True)
+    for n in names:
+        (root / n).parent.mkdir(parents=True, exist_ok=True)
+        (root / n).write_bytes(data)
+    return root
+
+
+def _apply(tmp_path, root, rows, mode="quarantine", name="decisions"):
+    sheet = tmp_path / f"{name}.csv"
+    csvio.write(sheet, [{"group": "", "sha256": "", "target": "", **r} for r in rows],
+                APPLY_FIELDS)  # fmt: skip
+    log = tmp_path / f"{name}-{mode}.log.csv"
+    result = apply.run(root, sheet, log, **MODES[mode], **quiet)
+    return result, {(r["path"], r["action"]): r for r in csvio.read(log)}
+
+
+def _g(path, action, group="1", sha=COPY_SHA, **more):
+    return {"group": group, "sha256": sha, "path": path, "action": action, **more}
+
+
+def _gone(root, rel, mode):
+    """Removed as the mode removes: still there in a preview, in _removed/ or gone."""
+    if mode == "preview":
+        return False
+    quarantined = (root / "_removed" / rel).exists()
+    return not (root / rel).exists() and (quarantined if mode == "quarantine" else True)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("keeper", ["missing", "changed", "unreadable"])
+def test_a_duplicate_isnt_removed_without_a_verified_keeper(tmp_path, mode, keeper,
+                                                            monkeypatch):  # fmt: skip
+    root = _dupes(tmp_path)
+    if keeper == "missing":
+        (root / "keep.tif").unlink()
+    elif keeper == "changed":  # the same length, other bytes
+        (root / "keep.tif").write_bytes(b"X" + COPY[1:])
+    else:
+        real = apply._sha256
+
+        def sha(path):
+            if Path(path).name == "keep.tif":
+                raise PermissionError(13, "Permission denied")
+            return real(path)
+
+        monkeypatch.setattr(apply, "_sha256", sha)
+    result, log = _apply(tmp_path, root, [_g("keep.tif", "keep"), _g("dupe.tif", "remove")],
+                         mode)  # fmt: skip
+    assert (root / "dupe.tif").read_bytes() == COPY  # the last good copy stays
+    entry = log[("dupe.tif", "remove")]
+    assert entry["result"] == "skipped" and "no verified surviving copy" in entry["detail"]
+    assert "keep.tif" in entry["detail"]
+    assert result["done"] == result["would do"] == 0
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_path_listed_twice_cant_keep_itself(tmp_path, mode):
+    root = _dupes(tmp_path, names=("dupe.tif",))
+    _, log = _apply(tmp_path, root, [_g("dupe.tif", "keep"), _g("dupe.tif", "remove")], mode)
+    assert (root / "dupe.tif").read_bytes() == COPY
+    assert log[("dupe.tif", "remove")]["result"] == "skipped"
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_every_copy_marked_remove_keeps_them_all(tmp_path, mode):
+    root = _dupes(tmp_path)
+    _, log = _apply(tmp_path, root, [_g("keep.tif", "remove"), _g("dupe.tif", "remove")], mode)
+    assert (root / "keep.tif").exists() and (root / "dupe.tif").exists()
+    assert {log[(p, "remove")]["result"] for p in ("keep.tif", "dupe.tif")} == {"skipped"}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_three_copy_group_loses_two_and_says_which_survived(tmp_path, mode):
+    root = _dupes(tmp_path, names=("keep.tif", "a.tif", "b.tif"))
+    rows = [_g("a.tif", "remove"), _g("keep.tif", "keep"), _g("b.tif", "remove")]
+    _, log = _apply(tmp_path, root, rows, mode)
+    for rel in ("a.tif", "b.tif"):
+        entry = log[(rel, "remove")]
+        assert entry["result"] == ("would do" if mode == "preview" else "done")
+        assert "keep.tif" in entry["detail"] and "SHA-256" in entry["detail"]
+        assert _gone(root, rel, mode) == (mode != "preview")
+    assert (root / "keep.tif").read_bytes() == COPY
+    if mode == "quarantine":
+        assert (root / "_removed" / "a.tif").read_bytes() == COPY
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("order", ["remove first", "move first"])
+def test_a_keeper_moved_in_the_same_sheet_vouches_from_where_it_went(tmp_path, mode, order):
+    root = _dupes(tmp_path)
+    rows = [_g("dupe.tif", "remove"), _g("keep.tif", "move", target="kept/keep.tif")]
+    if order == "move first":
+        rows.reverse()
+    _, log = _apply(tmp_path, root, rows, mode)
+    entry = log[("dupe.tif", "remove")]
+    assert entry["result"] == ("would do" if mode == "preview" else "done"), entry["detail"]
+    assert "kept/keep.tif" in entry["detail"]
+    if mode != "preview":
+        assert (root / "kept/keep.tif").read_bytes() == COPY and _gone(root, "dupe.tif", mode)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_failed_move_doesnt_make_its_occupied_destination_a_keeper(tmp_path, mode):
+    """keep.tif isn't there, so its move fails; kept/keep.tif already exists with the same
+    bytes, but it isn't the keeper the sheet planned, so it can't vouch."""
+    root = _dupes(tmp_path, names=("dupe.tif", "kept/keep.tif"))
+    rows = [_g("keep.tif", "move", target="kept/keep.tif"), _g("dupe.tif", "remove")]
+    _, log = _apply(tmp_path, root, rows, mode)
+    assert (root / "dupe.tif").read_bytes() == COPY
+    assert log[("dupe.tif", "remove")]["result"] == "skipped"
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_aliases_of_the_file_being_removed_cant_vouch_for_it(tmp_path, mode):
+    root = _dupes(tmp_path, names=("dupe.tif",))
+    os.link(root / "dupe.tif", root / "hardlink.tif")  # the same file under another name
+    (root / "symlink.tif").symlink_to(root / "dupe.tif")
+    rows = [_g("hardlink.tif", "keep"), _g("symlink.tif", "keep"), _g("dupe.tif", "remove")]
+    _, log = _apply(tmp_path, root, rows, mode)
+    assert (root / "dupe.tif").read_bytes() == COPY
+    entry = log[("dupe.tif", "remove")]
+    assert entry["result"] == "skipped" and "no verified surviving copy" in entry["detail"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_keeper_outside_the_collection_cant_vouch(tmp_path, mode):
+    root = _dupes(tmp_path, names=("dupe.tif",))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "keep.tif").write_bytes(COPY)
+    (root / "linked").symlink_to(elsewhere)  # a folder inside that resolves outside
+    _, log = _apply(tmp_path, root, [_g("linked/keep.tif", "keep"), _g("dupe.tif", "remove")],
+                    mode)  # fmt: skip
+    assert (root / "dupe.tif").exists() and log[("dupe.tif", "remove")]["result"] == "skipped"
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_keeper_removed_by_another_row_cant_vouch(tmp_path, mode):
+    """keep.tif keeps group 1, but another row, ungrouped, removes it."""
+    root = _dupes(tmp_path)
+    rows = [_g("keep.tif", "keep"), _g("dupe.tif", "remove"),
+            {"path": "keep.tif", "action": "remove"}]  # fmt: skip
+    _, log = _apply(tmp_path, root, rows, mode)
+    assert (root / "dupe.tif").read_bytes() == COPY  # group 1's removal had no keeper to trust
+    entry = log[("dupe.tif", "remove")]
+    assert entry["result"] == "skipped" and "no verified surviving copy" in entry["detail"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_move_into_a_path_being_removed_skips_both(tmp_path, mode):
+    """A is removed (group 1 keeps C); B is moved to A. Moving first would find A occupied,
+    and removing A then would leave it empty: neither happens, and both say why."""
+    root = _dupes(tmp_path, names=("A.tif", "C.tif"))
+    (root / "B.tif").write_bytes(b"another file")
+    rows = [_g("A.tif", "remove"), _g("C.tif", "keep"),
+            {"path": "B.tif", "action": "move", "target": "A.tif"}]  # fmt: skip
+    _, log = _apply(tmp_path, root, rows, mode)
+    assert (root / "A.tif").read_bytes() == COPY
+    assert (root / "B.tif").read_bytes() == b"another file"
+    for key in (("A.tif", "remove"), ("B.tif", "move")):
+        assert log[key]["result"] == "skipped" and "A.tif" in log[key]["detail"]
+
+
+@pytest.mark.parametrize("mode", ["quarantine", "delete"])
+def test_a_keeper_changed_between_removals_stops_the_next_one(tmp_path, mode, monkeypatch):
+    root = _dupes(tmp_path, names=("keep.tif", "a.tif", "b.tif"))
+    real_move, real_unlink = apply.shutil.move, Path.unlink
+
+    def changed_after(fn):
+        def wrapped(*a, **k):
+            out = fn(*a, **k)
+            (root / "keep.tif").write_bytes(b"X" + COPY[1:])  # after the first removal
+            return out
+
+        return wrapped
+
+    monkeypatch.setattr(apply.shutil, "move", changed_after(real_move))
+    monkeypatch.setattr(Path, "unlink", changed_after(real_unlink))
+    rows = [_g("keep.tif", "keep"), _g("a.tif", "remove"), _g("b.tif", "remove")]
+    _, log = _apply(tmp_path, root, rows, mode)
+    assert log[("a.tif", "remove")]["result"] == "done"
+    assert log[("b.tif", "remove")]["result"] == "skipped"
+    assert (root / "b.tif").read_bytes() == COPY
+
+
+@pytest.mark.parametrize("evidence", ["missing", "invalid", "conflicting"])
+def test_a_group_without_sound_evidence_isnt_weeded_but_others_are(tmp_path, evidence):
+    root = _dupes(tmp_path, names=("keep.tif", "dupe.tif", "k2.tif", "d2.tif"))
+    sha = {"missing": "", "invalid": "not-a-checksum", "conflicting": COPY_SHA}[evidence]
+    other = "0" * 64 if evidence == "conflicting" else sha
+    rows = [_g("keep.tif", "keep", sha=sha), _g("dupe.tif", "remove", sha=other),
+            _g("k2.tif", "keep", group="2"), _g("d2.tif", "remove", group="2")]  # fmt: skip
+    _, log = _apply(tmp_path, root, rows)
+    assert (root / "dupe.tif").exists()
+    assert log[("dupe.tif", "remove")]["result"] == "skipped"
+    assert "SHA-256" in log[("dupe.tif", "remove")]["detail"]
+    assert log[("d2.tif", "remove")]["result"] == "done"  # the other group goes ahead
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_blank_action_keeps_when_verified_and_an_unknown_one_doesnt(tmp_path, mode):
+    root = _dupes(tmp_path, names=("keep.tif", "dupe.tif", "k2.tif", "d2.tif"))
+    rows = [_g("keep.tif", ""), _g("dupe.tif", "remove"),
+            _g("k2.tif", "archive", group="2"), _g("d2.tif", "remove", group="2")]  # fmt: skip
+    _, log = _apply(tmp_path, root, rows, mode)
+    assert log[("dupe.tif", "remove")]["result"] == ("would do" if mode == "preview" else "done")
+    assert log[("d2.tif", "remove")]["result"] == "skipped" and (root / "d2.tif").exists()
+
+
+def test_a_preview_says_what_the_run_then_does(tmp_path):
+    root = _dupes(tmp_path, names=("keep.tif", "a.tif", "b.tif", "C.tif", "lone.tif"))
+    (root / "B.tif").write_bytes(b"another file")
+    (root / "keep.tif").write_bytes(b"X" + COPY[1:])  # group 2's keeper doesn't match
+    rows = [_g("a.tif", "remove"), _g("C.tif", "move", target="moved/C.tif"),
+            _g("keep.tif", "keep", group="2"), _g("b.tif", "remove", group="2"),
+            {"path": "lone.tif", "action": "rename", "target": "renamed.tif"},
+            {"path": "B.tif", "action": "move", "target": "a.tif"}]  # fmt: skip
+    _, preview = _apply(tmp_path, root, rows, "preview")
+    _, done = _apply(tmp_path, root, rows, "quarantine")
+    as_done = {"would do": "done", "skipped": "skipped", "failed": "failed"}
+    assert {k: as_done[v["result"]] for k, v in preview.items()} == {
+        k: v["result"] for k, v in done.items()}  # fmt: skip
+
+
+def test_a_different_file_put_where_a_removal_was_planned_isnt_removed(tmp_path, monkeypatch):
+    """While the moves run, dupe.tif is replaced by another file with the same bytes. The
+    removal planned was of the file that was there: this one is left alone."""
+    root = _dupes(tmp_path, names=("keep.tif", "dupe.tif", "x.tif"))
+    real = apply.shutil.move
+
+    def move(src, dst):
+        out = real(src, dst)
+        if Path(src).name == "x.tif":
+            new = root / "dupe.new"
+            new.write_bytes(COPY)
+            os.replace(new, root / "dupe.tif")
+        return out
+
+    monkeypatch.setattr(apply.shutil, "move", move)
+    rows = [_g("keep.tif", "keep"), _g("dupe.tif", "remove"),
+            {"path": "x.tif", "action": "move", "target": "moved/x.tif"}]  # fmt: skip
+    _, log = _apply(tmp_path, root, rows)
+    assert (root / "dupe.tif").exists()
+    entry = log[("dupe.tif", "remove")]
+    assert entry["result"] == "skipped" and "a different file" in entry["detail"]
+
+
+def test_sheets_without_grouped_removals_keep_their_row_order(tmp_path):
+    """Compatibility: with no grouped removals, rows run in order as before, so a removal
+    listed first frees its path for a move listed after it."""
+    root = _dupes(tmp_path, names=("A.tif",))
+    (root / "B.tif").write_bytes(b"another file")
+    rows = [{"path": "A.tif", "action": "remove"},
+            {"path": "B.tif", "action": "move", "target": "A.tif"}]  # fmt: skip
+    result, _ = _apply(tmp_path, root, rows)
+    assert result["done"] == 2 and (root / "A.tif").read_bytes() == b"another file"
+    assert (root / "_removed" / "A.tif").read_bytes() == COPY
