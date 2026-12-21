@@ -1083,3 +1083,65 @@ def test_a_move_that_fails_in_the_run_cant_vouch_even_where_the_preview_said_yes
     assert _authorized(preview, done)
     assert done[("b.tif", "remove")]["result"] == "skipped"
     assert _valid_copies(root)
+
+
+# ---- third review of #18: one plan, decided before anything changes -----------------------
+
+
+def _subset_case(tmp_path, rows, mode, order, files):
+    """The same sheet, previewed and then run, with the same --delete setting."""
+    root = _dupes(tmp_path, names=files)
+    sheet = tmp_path / "decisions.csv"
+    csvio.write(sheet, [{"group": "", "sha256": "", "target": "", **rows[i]} for i in order],
+                APPLY_FIELDS)  # fmt: skip
+    logs = {}
+    for do in (False, True):
+        log = tmp_path / f"{mode}-{do}.log.csv"
+        apply.run(root, sheet, log, do=do, delete=mode == "delete", **quiet)
+        logs[do] = {(r["path"], r["action"]): r for r in csvio.read(log)}
+    return root, logs[False], logs[True]
+
+
+@pytest.mark.parametrize("mode", ["quarantine", "delete"])
+@pytest.mark.parametrize("order", ORDERS, ids=lambda o: "".join(map(str, o)))
+def test_a_destination_made_a_folder_by_an_earlier_move_lets_nothing_through(tmp_path, mode,
+                                                                             order):  # fmt: skip
+    """Third review, 1: x.tif is moved to _removed/kept/sub (ungrouped), a.tif to
+    _removed/kept (group 1), and b.tif removed (group 1). The first move makes _removed/kept
+    a folder; whatever the second then does, b.tif may go only if the preview said so."""
+    rows = [{"path": "x.tif", "action": "move", "target": "_removed/kept/sub"},
+            _g("a.tif", "move", target="_removed/kept"), _g("b.tif", "remove")]  # fmt: skip
+    root, preview, done = _subset_case(tmp_path, rows, mode, order, ("a.tif", "b.tif", "x.tif"))
+    assert _authorized(preview, done), (preview, done)
+    assert _agree(preview, done)
+    assert _valid_copies(root)
+
+
+@pytest.mark.parametrize("order", ["move first", "remove first"])
+def test_a_quarantine_slot_vacated_by_a_move_lets_nothing_through(tmp_path, order):
+    """Third review, 2: _removed/b.tif and b.tif are copies. _removed/b.tif is moved to
+    a.tif, and b.tif removed into quarantine, where _removed/b.tif was. The preview finds
+    that slot taken; the run must not use it once the move has emptied it."""
+    rows = [_g("_removed/b.tif", "move", target="a.tif"), _g("b.tif", "remove")]
+    if order == "remove first":
+        rows.reverse()
+    root = _dupes(tmp_path, names=("_removed/b.tif", "b.tif"))
+    _, preview = _apply(tmp_path, root, rows, "preview")
+    _, done = _apply(tmp_path, root, rows, "quarantine")
+    assert _authorized(preview, done), (preview, done)
+    assert _agree(preview, done)
+    assert _valid_copies(root)
+
+
+@pytest.mark.parametrize("mode", ["quarantine", "delete"])
+@pytest.mark.parametrize("order", ORDERS, ids=lambda o: "".join(map(str, o)))
+def test_a_move_freeing_another_moves_destination_lets_nothing_through(tmp_path, mode, order):
+    """The same kind of dependency the other way: k.tif's move vacates kept.tif, which
+    a.tif is to be moved to. However the rows fall, the run removes nothing the preview
+    didn't show."""
+    rows = [{"path": "kept.tif", "action": "move", "target": "elsewhere.tif"},
+            _g("a.tif", "move", target="kept.tif"), _g("b.tif", "remove")]  # fmt: skip
+    root, preview, done = _subset_case(tmp_path, rows, mode, order,
+                                       ("a.tif", "b.tif", "kept.tif"))  # fmt: skip
+    assert _authorized(preview, done), (preview, done)
+    assert _valid_copies(root)
