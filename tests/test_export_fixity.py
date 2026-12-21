@@ -93,7 +93,24 @@ def _report(out: Path) -> dict[str, dict]:
 
 
 def _batch_manifest(out: Path) -> str:
-    return "".join(p.read_text() for p in out.glob("*.checkm") if p.stem.startswith("mrt-"))
+    """The batch manifest(s) write_batches makes: batch-manifest.checkm, or -1, -2 ..."""
+    return "".join(p.read_text() for p in sorted(out.glob("batch-manifest*.checkm")))
+
+
+def _assert_batch(out: Path, form: str, made: set, failed: set) -> None:
+    """The objects made are in this batch, and the failed ones aren't. Merritt's forms list
+    them in the batch manifest; Archivematica has none, so each transfer is its own folder."""
+    if form == "archivematica":
+        assert not list(out.glob("batch-manifest*"))
+        for oid in made:
+            assert (out / oid / "metadata" / "checksum.sha256").is_file()
+        return
+    text = _batch_manifest(out)
+    assert text.startswith("#%checkm_0.7")
+    entries = [line.split(" | ")[5] for line in text.splitlines() if not line.startswith("#")]
+    suffix = ".zip" if form == "zips" else ".checkm"
+    assert sorted(entries) == sorted(f"{oid}{suffix}" for oid in made)
+    assert not any(e.startswith(tuple(failed)) for e in entries) if failed else True
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -112,7 +129,7 @@ def test_a_file_replaced_after_its_inventory_is_not_packaged(batch, tmp_path, fo
     bad = report["obj2"]
     assert not bad["package"]
     assert "obj2.tif" in bad["problem"] and "inventory" in bad["problem"]
-    assert "obj2" not in _batch_manifest(out)
+    _assert_batch(out, form, made={"obj1"}, failed={"obj2"})
     assert not (out / "obj2.zip").exists() and not (out / "obj2").exists()
     assert not (out / "obj2.checkm").exists()
     assert not [p for p in out.rglob("*") if ".part" in p.name]  # nothing half-made left
@@ -144,6 +161,7 @@ def test_without_an_inventory_digests_are_computed_and_said_so(batch, tmp_path, 
         data = _exported(out, form, oid)[f"{oid}.tif"]
         assert data == (root / f"{oid}.tif").read_bytes()
         assert _listed(out, form, oid) == {f"{oid}.tif": _digests(data)["sha256"]}
+    _assert_batch(out, form, made={"obj1", "obj2"}, failed=set())
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -240,8 +258,8 @@ def test_an_earlier_good_package_is_kept_when_a_rerun_fails(batch, tmp_path, for
              if p.is_file() and "obj2" in str(p.relative_to(out))}  # fmt: skip
     assert after == earlier  # left exactly as the earlier run made it
     bad = _report(out)["obj2"]
-    assert not bad["package"] and "earlier run" in bad["problem"]
-    assert "obj2" not in _batch_manifest(out)
+    assert not bad["package"] and "earlier run is unchanged" in bad["problem"]
+    _assert_batch(out, form, made={"obj1"}, failed={"obj2"})
 
 
 @pytest.mark.parametrize("form", ["manifests", "archivematica"])
@@ -256,7 +274,8 @@ def test_an_earlier_package_sharing_a_rewritten_file_is_reported_not_kept(batch,
     package.run(root, sheet, mapping, out, inventory=inv, form=form, **quiet)
     bad = _report(out)["obj2"]
     assert not bad["package"]
-    assert "shares obj2.tif with the batch" in bad["problem"] and "don't use it" in bad["problem"]
+    assert "no longer matches its own checksums" in bad["problem"]
+    assert "obj2.tif" in bad["problem"].split("earlier run")[1] and "don't use it" in bad["problem"]
     assert "unchanged" not in bad["problem"]
 
 
