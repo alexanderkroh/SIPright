@@ -302,3 +302,156 @@ def test_an_earlier_package_damaged_through_a_link_names_the_damaged_file(pair, 
     about_earlier = bad.split("earlier run")[1]
     assert "no longer matches its own checksums" in about_earlier and "b.tif" in about_earlier
     assert "a.tif" not in about_earlier and "don't use it" in about_earlier
+
+
+# ---- second review of #17 ---------------------------------------------------------------
+
+
+def _rewrite_after_read(monkeypatch, name: str, victim: Path):
+    """Once ``name`` has been read to its end, rewrite ``victim`` in place (a block already
+    read), its date put back, before the read is over."""
+    real = package._blocks
+
+    def blocks(path):
+        yield from real(path)
+        if Path(path).name == name:
+            _swap(victim)
+
+    monkeypatch.setattr(package, "_blocks", blocks)
+
+
+@pytest.mark.parametrize("form", ["manifests", "archivematica"])
+def test_a_block_rewritten_during_its_own_read_is_caught(batch, tmp_path, form, monkeypatch):
+    """Second review, 1: obj1.tif is rewritten in place, in a block already read, with its
+    date put back, before its read finishes. Its published (linked) copy would then differ
+    from the SHA-256 recorded for it."""
+    root, sheet, mapping = batch
+    inv = _inventory(tmp_path, root)
+    _rewrite_after_read(monkeypatch, "obj1.tif", root / "obj1.tif")
+    out = tmp_path / "out"
+    result = package.run(root, sheet, mapping, out, inventory=inv, form=form, **quiet)
+    assert result["made"] == 1
+    bad = _report(out)["obj1"]["problem"]
+    assert "obj1.tif changed while being packaged" in bad
+    assert not (out / "obj1").exists() and not _leftovers(out)
+    _assert_batch(out, form, made={"obj2"}, failed={"obj1"})
+
+
+@pytest.mark.parametrize("form", ["manifests", "archivematica"])
+def test_whatever_is_published_matches_what_it_records(batch, tmp_path, form, monkeypatch):
+    """The same, without an inventory to compare with: nothing may go out whose bytes
+    differ from the checksums it's published under."""
+    root, sheet, mapping = batch
+    _rewrite_after_read(monkeypatch, "obj1.tif", root / "obj1.tif")
+    out = tmp_path / "out"
+    package.run(root, sheet, mapping, out, form=form, **quiet)
+    for oid in ("obj1", "obj2"):
+        if _report(out)[oid]["package"]:
+            data = _exported(out, form, oid)
+            listed = {n: d for n, d in _listed_sha256(out, form, oid).items()}
+            assert {n: _digests(b)["sha256"] for n, b in data.items()} == listed
+    assert not _report(out)["obj1"]["package"]
+
+
+def _listed_sha256(out, form, oid):
+    from test_export_fixity import _listed
+
+    return _listed(out, form, oid)
+
+
+@pytest.mark.parametrize("form", ["zips", "manifests", "archivematica"])
+def test_a_copy_or_zip_entry_catches_its_source_rewritten_while_read(batch, tmp_path, form,
+                                                                    monkeypatch):  # fmt: skip
+    """A source rewritten during its read is caught when it's copied (across drives) or
+    written into a zip too, without an inventory: what was read may be neither version."""
+    root, sheet, mapping = batch
+    if form != "zips":
+        _no_link(monkeypatch)
+    _rewrite_after_read(monkeypatch, "obj1.tif", root / "obj1.tif")
+    out = tmp_path / "out"
+    assert package.run(root, sheet, mapping, out, form=form, **quiet)["made"] == 1
+    assert "obj1.tif changed while being packaged" in _report(out)["obj1"]["problem"]
+
+
+def test_an_unreadable_file_found_while_assembling_isnt_left_packaged(app_batch):
+    """Second review, 2: in the app, both objects are packaged; on the rerun, obj1.tif
+    can't even be examined (its first stat fails). packages.csv says so, and the app no
+    longer counts obj1 as packaged, keeping its earlier packaging as history."""
+    run, rec, monkeypatch = app_batch
+    run()
+    first = rec()["packaged"]["obj1"]
+    real = package._state
+
+    def state(path):
+        if Path(path).name == "obj1.tif":
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return real(path)
+
+    monkeypatch.setattr(package, "_state", state)
+    result = run()
+    assert result["failed"] == ["obj1"]
+    now = rec()
+    assert set(now["packaged"]) == {"obj2"}
+    assert "obj1.tif couldn't be read" in now["package_failed"]["obj1"]["problem"]
+    assert now["package_failed"]["obj1"]["earlier"] == first
+
+
+@pytest.fixture
+def app_batch(batch, tmp_path, monkeypatch):
+    """The two-object batch packaged through the app's run_package, with a submission
+    record, as the guided screens do."""
+    from sipright import app as appmod
+    from sipright import submission
+
+    root, sheet, mapping = batch
+    results = tmp_path / "results"
+    results.mkdir()
+    _inventory(tmp_path, root)
+    submission.update(results, folder=str(root), sheet=str(sheet))
+
+    class Job:
+        def log(self, *a):
+            pass
+
+    def run():
+        return appmod.run_package(Job(), str(root), str(results), str(sheet), str(mapping))
+
+    return run, lambda: submission.read(results), monkeypatch
+
+
+def test_a_restore_that_keeps_failing_says_exactly_what_to_put_back(batch, tmp_path,
+                                                                   monkeypatch):  # fmt: skip
+    """Second review, 3: every rename onto obj1.checkm fails, the rollback's included. The
+    folder goes back; the manifest stays in its backup, and the report names that backup
+    and where it belongs, not another one."""
+    root, sheet, mapping = batch
+    out = tmp_path / "out"
+    inv = _inventory(tmp_path, root)
+    package.run(root, sheet, mapping, out, inventory=inv, form="manifests", **quiet)
+    folder, checkm = _tree(out / "obj1"), (out / "obj1.checkm").read_bytes()
+    _replace(root / "obj1.tif")
+    inv = _inventory(tmp_path, root)
+    real = package._move
+
+    def move(src, dst):
+        if Path(dst).name == "obj1.checkm":
+            raise OSError(errno.EIO, "Input/output error")
+        return real(src, dst)
+
+    monkeypatch.setattr(package, "_move", move)
+    result = package.run(root, sheet, mapping, out, inventory=inv, form="manifests", **quiet)
+    assert result["made"] == 1
+    bad = _report(out)["obj1"]["problem"]
+    backup = out / ".obj1.checkm.old"
+    assert str(backup) in bad and str(out / "obj1.checkm") in bad
+    assert ".obj1.old" not in bad and "unchanged" not in bad
+    assert _tree(out / "obj1") == folder  # the folder went back
+    assert backup.read_bytes() == checkm and not (out / "obj1.checkm").exists()
+    _assert_batch(out, "manifests", made={"obj2"}, failed={"obj1"})
+
+    # The next run mustn't delete that backup, the only copy of the earlier manifest
+    monkeypatch.setattr(package, "_move", real)
+    package.run(root, sheet, mapping, out, inventory=inv, form="manifests", **quiet)
+    assert backup.read_bytes() == checkm
+    again = _report(out)["obj1"]["problem"]
+    assert str(backup) in again and "put it back" in again
