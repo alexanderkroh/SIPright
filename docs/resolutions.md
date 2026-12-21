@@ -129,6 +129,12 @@ again since and a file has changed or gone, its findings are open, whatever was 
 with a `note` saying to check again, and can't be decided until they are: their objects stay
 on hold. No file is read to find this out; the inventory is compared with the reports.
 
+**Records are checked as they're read.** A finding's evidence must be about its own row in
+the report (its own file, or its own name and object, and its own rule); a decision that
+closes findings must meet the rules `decide` applied when it was made (every file bound to
+its contents, with a checksum). Anything else closes nothing: the file stays open, with a
+note, and the record stays in `decisions.csv`.
+
 **A reroute covers the files it was made for.** If an issue is changed to another resolution
 with `--as`, and a file fails the same rule later, the new file keeps the rule's own
 resolution, and the rerouted files become an issue of their own named for it, like

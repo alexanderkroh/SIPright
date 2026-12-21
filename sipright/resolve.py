@@ -202,7 +202,7 @@ def gather(folder, spec: dict | None = None, tools: dict | None = None,
                 "object folder": "rename the folder for its object",
             }.get(status, "")
         obj = "" if status == "no metadata" else o.get("name") or ""
-        ev = _object_evidence(status, o.get("evidence", ""))
+        ev = _object_evidence(o, o.get("evidence", ""))
         old = stale(ev["members"]) if ev else ""
         rows.append({"issue": issue, "rule": status, "file": file, "found": o.get("detail", ""),
                      "expected": "", "why": "The files and the metadata don't agree.",
@@ -239,17 +239,34 @@ def _prefixes(shas: set[str]) -> dict[str, str]:
     return {s: s for s in shas}
 
 
-def _object_evidence(status: str, text: str) -> dict | None:
-    """An object finding's evidence from orphans.csv, or None if it wasn't recorded (matched
-    by an earlier SIPright), can't be read, or doesn't say which object and finding."""
+PER_NAME = ("no file", "same name twice", "object folder", "numbering")  # one name each
+
+
+def _object_evidence(row: dict, text: str) -> dict | None:
+    """An object finding's evidence from its orphans.csv row, or None if it wasn't recorded
+    (matched by an earlier SIPright), can't be read, doesn't say which object and finding,
+    or isn't about this row: another file, another name, or a rule of its own."""
     try:
         ev = json.loads(text) if text else None
     except ValueError:
         return None
-    if not isinstance(ev, dict):
+    if not isinstance(ev, dict) or "rule" in ev:  # the row says what the finding is
         return None
+    status = row.get("status", "")
     ev = {"rule": status, **ev}
-    return ev if _valid(ev) else None
+    if not _valid(ev):
+        return None
+    obj, members, path = ev["object"], ev["members"], row.get("path") or ""
+    if status in ("no metadata", "same name twice") and members[0][0] != path:
+        return None  # about one file: this row's
+    if status == "no metadata":
+        return ev if not obj else None
+    name = row.get("name") or ""
+    if status in PER_NAME and obj.get("name") != name:
+        return None
+    if status not in PER_NAME and obj.get("names") != name:  # file count: the row's cell
+        return None
+    return ev
 
 
 def _text(v, empty=False) -> bool:
@@ -324,9 +341,18 @@ def _key(member) -> str:
     return json.dumps(member, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
+def _binds(m: dict) -> bool:
+    """Whether a member can carry a closing decision (decide's rule, applied again on reading
+    it back): bound to its contents, with a checksum for every file."""
+    if "unbound" in m:
+        return False
+    return all(SHA256.fullmatch(x) for x in _shas(m))
+
+
 def _members(d: dict) -> list | None:
     """A decision's members, or None if it has none it can be trusted with: made before
-    evidence was recorded, or recorded in a way this SIPright can't read."""
+    evidence was recorded, recorded in a way this SIPright can't read, or closing findings
+    that decide wouldn't have let it close."""
     if d.get("evidence_version") != submission.EVIDENCE_VERSION:
         return None
     try:
@@ -334,6 +360,8 @@ def _members(d: dict) -> list | None:
     except ValueError:
         return None
     if not isinstance(members, list) or not all(_valid(m) for m in members):
+        return None
+    if d.get("action") in BINDING and not all(_binds(m) for m in members):
         return None
     return members
 

@@ -622,13 +622,15 @@ def test_object_evidence_without_an_identity_binds_nothing(tmp_path):
     assert not (b.r / submission.DECISIONS).exists()
     resolve.run(b.r, log=lambda *_: None)
     assert b.open("file count") == {"ONE", "TWO"}
+    count = {"status": "file count", "name": "ONE"}
     for bad in ({"object": {}, "finding": "count 2", "members": []},  # no object
-                {"object": {"id": "ONE"}, "finding": "", "members": []},  # no finding
-                {"object": {"id": "ONE"}, "finding": "x", "members": [["a.tif", 7]]},
-                {"object": {"id": 1}, "finding": "x", "members": []}):  # fmt: skip
-        assert resolve._object_evidence("file count", json.dumps(bad)) is None, bad
-    good = {"object": {"id": "ONE"}, "finding": "not found on disk", "members": []}
-    assert resolve._object_evidence("no file", json.dumps(good))  # an absent file: no members
+                {"object": {"names": "ONE"}, "finding": "", "members": []},  # no finding
+                {"object": {"names": "ONE"}, "finding": "x", "members": [["a.tif", 7]]},
+                {"object": {"names": 1}, "finding": "x", "members": []}):  # fmt: skip
+        assert resolve._object_evidence(count, json.dumps(bad)) is None, bad
+    good = {"object": {"name": "ONE"}, "finding": "not found on disk", "members": []}
+    absent = {"status": "no file", "name": "ONE"}
+    assert resolve._object_evidence(absent, json.dumps(good))  # an absent file: no members
 
 
 def test_a_malformed_member_is_kept_as_history_and_crashes_nothing(tmp_path):
