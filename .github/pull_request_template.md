@@ -12,7 +12,9 @@ Remove sections that do not apply. -->
 
 ## Verification
 
-<!-- Give the tested commit, environment, commands, results, skips and limitations.
+<!-- For code, compare the full suite on the unchanged base and proposed commit.
+Give both revisions, environment, commands, pre-existing and new failures,
+skips, unrun checks and coverage gaps.
 For docs, check links and consistency. For code, include a valid case and a failure case. -->
 
 - [ ] Reviewed the diff against the issue and checked the relevant engineering guidance.

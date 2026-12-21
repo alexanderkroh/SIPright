@@ -18,15 +18,8 @@ copies and the scope of curatorial decisions. See the
 
 [Issue #19](https://github.com/alexanderkroh/SIPright/issues/19) proposes local
 generation of a missing video access MP4 from an eligible preservation master.
-The intended workflow offers the safe fix automatically. A curator authorizes
-generation and records an exception reason where the producer is responsible.
-Keep the original obligation visible, validate the output and retain the
-producer request and acceptance options.
-
-The milestone succeeds when an eligible batch can proceed through the app and
-CLI, the correct object includes the validated derivative exactly once in both
-supported export workflows, and failures leave originals and unrelated holds
-intact. The issue contains the detailed scope and acceptance tests.
+See the issue for
+scope, policy decisions and acceptance criteria.
 
 ## Questions for future triage
 
@@ -44,6 +37,8 @@ These are candidates for discussion. Open and prioritize an issue before work be
 After the next three merged implementation issues, starting with #19, compare
 review rounds, recurring defects, regressions caught before review and the number
 of manual handoffs Alex needed. The first three issues took 3, 4 and 4 review
-rounds. Discuss which checks earned their place, whether to change the one-issue
+rounds. Count each independent review of a revision up to and
+including approval. Exclude automated checks and author replies.
+Discuss which checks earned their place, whether to change the one-issue
 limit and whether any coordination should be automated. Alex decides whether
 to change the workflow.

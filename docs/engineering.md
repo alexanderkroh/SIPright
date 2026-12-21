@@ -6,7 +6,15 @@ Use plain language in the app, CLI and reports. Keep institutional rules in
 profiles and column mappings. Preserve the original delivery history when a
 curator authorizes a local remedy.
 
+Apply the [preservation principles](../AGENTS.md#preservation-principles)
+throughout design, implementation and review.
+
 ## Before implementation
+
+Preserve existing behavior, file formats and decision sheets unless Alex
+explicitly authorizes a compatibility break. If compatibility would violate a
+preservation principle, stop the affected work and document the conflict for
+Alex. Keep refactoring within the issue's scope.
 
 For significant work, describe a concrete failure or user need, the proposed
 behavior and what stays out of scope. State the condition that must remain true
@@ -45,6 +53,10 @@ See [resolutions](resolutions.md) and [packaging](package.md) for current behavi
 From the repository root in a disposable Python environment with Python 3.10 or newer,
 install the development dependencies and run the checks relevant to the change.
 
+Install FFmpeg separately for audiovisual coverage. Check that both `ffmpeg`
+and `ffprobe` are on the path. Without FFmpeg, some fixtures are omitted and
+tests may skip. Report missing coverage even if the rest of the suite passes.
+
 ```sh
 python -m pip install ".[dev]"
 python -m pytest -ra
@@ -52,12 +64,16 @@ python -m ruff check .
 python -m ruff format --check .
 ```
 
-During development, run focused tests first. Run the full suite for code changes
-before handoff where possible. Record the exact commit, environment, commands,
-results, skips and unavailable tools. For documentation-only changes, check
-links, commands against the project configuration and consistency with the
-current workflow. Explain any gaps. Add regression coverage for confirmed
-defects, or document a repeatable manual check if automation is impractical.
+For code changes, run the full suite on the unchanged base before editing and
+record the result. Run focused tests during development and repeat the full
+suite on the proposed commit before handoff. Compare like environments.
+Distinguish pre-existing failures from new ones. If the base changes, refresh
+the comparison. Report both commits, the environment, commands, results, skips
+and anything left unrun, including why and what remains unverified.
+
+Add regression coverage for confirmed defects or document a repeatable manual
+check if automation is impractical. For documentation-only changes, check links,
+commands against project configuration and consistency with the workflow.
 
 ## Independent review
 
@@ -73,6 +89,15 @@ valid input. Consolidate findings in one review where possible.
 | Major | Correct the defect or obtain Alex's explicit acceptance of the stated impact. |
 | Minor | Record a follow-up when useful. This alone need not delay merge. |
 | Suggestion | Optional improvement. |
+
+Respond to each automated finding on the PR with a verified fix or an
+explanation. Automated checks inform the independent review. The designated
+reviewer still checks the revision and records the verdict.
+
+After review, use `changes requested` for any unresolved Blocking finding or
+any unresolved Major finding whose impact Alex has not explicitly accepted.
+Record any acceptance on the PR. When only Minor findings or Suggestions
+remain, use `approved` and track agreed follow-ups separately. Only Alex merges.
 
 For each actionable finding include severity, location, reproduction, expected
 and observed results, impact and how to verify a fix. Distinguish reproduced

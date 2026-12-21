@@ -1,24 +1,20 @@
-# Claude's implementation guide
+# Claude's implementation checklist
 
-Read [AGENTS.md](AGENTS.md) first, including when starting from a GitHub chat.
-It defines roles, queue order and handoffs. Use the [engineering guide](docs/engineering.md)
-to choose tests for the change.
+Start with [AGENTS.md](AGENTS.md), including in a fresh GitHub chat.
 
-1. **Before editing**, check the live issue labels, accepted design decisions and
-   latest review. If the issue is already underway, resume its branch. Confirm
-   the base includes any prerequisite merges.
-2. **Before a significant change**, post a short design proposal. Identify any
-   choice that affects preservation, curator authority, existing decision sheets
-   or package compatibility. Give a recommendation and explain the tradeoff.
-3. **During implementation**, reproduce defects with disposable fixtures. Add a
-   regression test that fails on the old code when practical. Keep fixes on the
-   issue's branch. Raise newly discovered work separately.
-4. **Before review**, inspect the entire diff, try to disprove the proposed fix,
-   and check a nearby valid workflow. Complete the [PR template](.github/pull_request_template.md)
-   even if the GitHub client opens a blank description.
-5. **On revision**, answer each finding with the commit and test that address it,
-   or explain any disagreement with evidence. Rerun affected checks, report the
-   new head and update the issue label.
+1. Check the live issue, latest review and [queue rules](AGENTS.md#move-one-implementation-issue-at-a-time).
+   Resume the existing branch when revising work. Confirm prerequisite merges.
+2. Follow the [design process](docs/engineering.md#before-implementation).
+   Challenge questionable assumptions before building on them.
+3. [Record the baseline](docs/engineering.md#run-and-report-checks). For a defect,
+   prefer a separate commit containing the failing regression test before the
+   fix when practical. Report the observed failure and the passing result.
+4. Inspect the entire diff against the [risk checks](docs/engineering.md#choose-checks-by-risk).
+   Complete the [PR template](.github/pull_request_template.md) even if the
+   client opens a blank description.
+5. Address each [review finding](docs/engineering.md#independent-review) with
+   the relevant commit and verification or a reasoned disagreement. Follow the
+   [handoff instructions](AGENTS.md#keep-the-record-useful).
 
-For a review of documentation written by another agent, flag conflicting
-instructions, missing decisions and unnecessary work. Leave the merge to Alex.
+When reviewing another agent's documentation, flag conflicting guidance,
+missing decisions and unnecessary work. Leave the merge to Alex.

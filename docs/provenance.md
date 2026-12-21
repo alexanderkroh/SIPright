@@ -128,8 +128,11 @@ Three early reviews shaped how SIPright handles evidence.
   [PR #18](https://github.com/alexanderkroh/SIPright/pull/18)).
   Two paths can point to one file. Claude proposed checking for an independent
   surviving copy and planning moves before removals. ChatGPT agreed to that
-  order. Testing different row orders and occupied destinations led to a shared
-  plan for preview and execution.
+  order. In a test with a directory alias, the first implementation missed
+  that two paths led to the same destination after a move. In three of six row
+  orders it deleted both test copies in permanent mode or quarantined both in
+  the default mode. The fix accounted for equivalent paths and gave preview
+  and execution one shared plan made before any files change.
 - **Curatorial decisions** ([issue #16](https://github.com/alexanderkroh/SIPright/issues/16),
   [PR #20](https://github.com/alexanderkroh/SIPright/pull/20)).
   Reusing a filename or issue label can accidentally extend an old exception.
