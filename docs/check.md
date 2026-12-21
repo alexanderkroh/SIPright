@@ -7,7 +7,9 @@ scripts can stop on it.
 
 Each row's `requirement` is the requirement as it took effect, as JSON: the rule's own values
 (a minimum, a list of allowed values, a pattern) and the kind it applied to, not the words in
-`expected`. A decision about the finding is bound to it (see [resolutions](resolutions.md)).
+`expected`. `sha256` is the checksum the inventory gave the file, so a report older than
+the files can be told. A decision about the finding is bound to both (see
+[resolutions](resolutions.md)).
 
 ```sh
 sipright check inventory.csv --spec profiles/meap/spec.yaml -o issues.csv

@@ -110,15 +110,28 @@ def _object(path: str) -> str:
     return PurePosixPath(path).stem
 
 
-def gather(folder, spec: dict | None = None, tools: dict | None = None) -> list[dict]:
-    """Every file of every outstanding issue, from the results in folder."""
+def gather(folder, spec: dict | None = None, tools: dict | None = None,
+           notices: list | None = None) -> list[dict]:  # fmt: skip
+    """Every file of every outstanding issue, from the results in folder. notices, if given,
+    gets a line for each earlier decision that no longer matches any finding."""
     folder = Path(folder)
     spec = spec or {}
     tools = fixes.tools() if tools is None else tools
     found = csvio.read(folder / "issues.csv") if (folder / "issues.csv").is_file() else []
     fix_for = _fixes(folder, found)
     inv = folder / "inventory.csv"
-    sha = {r["path"]: r.get("sha256", "") for r in csvio.read(inv)} if inv.is_file() else {}
+    sha = {r["path"]: r.get("sha256", "") for r in csvio.read(inv)} if inv.is_file() else None
+
+    def stale(pairs) -> str:
+        """Why a report's findings don't describe the files the inventory has now, or ""."""
+        if sha is None:
+            return "there's no inventory.csv to compare the report with"
+        for path, digest in pairs:
+            if path not in sha:
+                return f"{path} isn't in the inventory any more"
+            if sha[path] != digest:
+                return f"{path} has changed since the report was made"
+        return ""
 
     rows: list[dict] = []
     for r in found:
@@ -132,14 +145,20 @@ def gather(folder, spec: dict | None = None, tools: dict | None = None) -> list[
             issue = slug(rule, obj or _object(r["path"]))
         else:
             issue = slug(kind, r.get("material"), rule)
-        ev = None
-        if r.get("requirement"):  # checked by a SIPright that records what was required
-            ev = {"rule": rule, "kind": kind, "material": r.get("material", ""),
-                  "requirement": r["requirement"], "path": r["path"],
-                  "sha256": sha.get(r["path"], "")}  # fmt: skip
+        ev, old = None, ""
+        if r.get("requirement") and "sha256" in r:  # what was required, of which contents
+            ev = {
+                "rule": rule,
+                "kind": kind,
+                "material": r.get("material", ""),
+                "requirement": r["requirement"],
+                "path": r["path"],
+                "sha256": r["sha256"],
+            }
+            old = stale([(r["path"], r["sha256"])])  # fmt: skip
         rows.append({"issue": issue, "rule": rule, "file": r["path"], "found": r.get("found", ""),
                      "expected": r.get("expected", ""), "why": r.get("why", ""),
-                     "_kind": kind, "_meta": meta, "_fix": fix, "_ev": ev,
+                     "_kind": kind, "_meta": meta, "_fix": fix, "_ev": ev, "_stale": old,
                      "_by_hand": fix or fix_for.get((r["path"], "*"))})  # fmt: skip
     # Issues sharing a rule but expecting different things are different issues.
     expects: dict[str, list[str]] = {}
@@ -164,6 +183,7 @@ def gather(folder, spec: dict | None = None, tools: dict | None = None) -> list[
                      "file": d["path"], "found": f"same contents as {name}",
                      "expected": "one copy", "why": "Files with the same contents.",
                      "_meta": {"resolution": "decision"}, "_ev": ev,
+                     "_stale": stale([(d["path"], group)]),
                      "_recommended": "keep this copy" if d.get("suggested") == "keep"
                      else "quarantine this copy"})  # fmt: skip
     orphan_path = folder / "orphans.csv"
@@ -183,21 +203,28 @@ def gather(folder, spec: dict | None = None, tools: dict | None = None) -> list[
             }.get(status, "")
         obj = "" if status == "no metadata" else o.get("name") or ""
         ev = _object_evidence(status, o.get("evidence", ""))
+        old = stale(ev["members"]) if ev else ""
         rows.append({"issue": issue, "rule": status, "file": file, "found": o.get("detail", ""),
                      "expected": "", "why": "The files and the metadata don't agree.",
                      "_meta": {"resolution": "decision"}, "_recommended": rec,
-                     "_object": obj, "_ev": ev})  # fmt: skip
+                     "_object": obj, "_ev": ev, "_stale": old})  # fmt: skip
 
     for row in rows:
         _resolve(row, tools)
         row.setdefault("note", "")
+        if row.get("_stale"):  # the report is older than the files: nothing decided applies
+            row["status"] = "open"
+            row["note"] = f"check again: {row['_stale']}"
     log = submission.decisions(folder)
-    _apply_decisions(rows, [d for d in log if d["action"] == "split"])
+    unmatched: list[dict] = []
+    _apply_decisions(rows, [d for d in log if d["action"] == "split"], unmatched)
     _one_resolution(rows)
-    _apply_decisions(rows, [d for d in log if d["action"] != "split"])
+    _apply_decisions(rows, [d for d in log if d["action"] != "split"], unmatched)
+    _separate_routes(rows)
     _renamed(rows, log)
+    _unmatched(rows, unmatched, notices)
     for row in rows:
-        for k in [k for k in row if k.startswith("_") and k not in ("_object", "_ev")]:
+        for k in [k for k in row if k.startswith("_") and k not in ("_object", "_ev", "_stale")]:
             del row[k]
     return sorted(rows, key=lambda r: (RESOLUTIONS.index(r["resolution"]), r["issue"], r["file"]))
 
@@ -214,27 +241,73 @@ def _prefixes(shas: set[str]) -> dict[str, str]:
 
 def _object_evidence(status: str, text: str) -> dict | None:
     """An object finding's evidence from orphans.csv, or None if it wasn't recorded (matched
-    by an earlier SIPright) or can't be read."""
+    by an earlier SIPright), can't be read, or doesn't say which object and finding."""
     try:
         ev = json.loads(text) if text else None
     except ValueError:
         return None
-    if not isinstance(ev, dict) or not isinstance(ev.get("members"), list):
+    if not isinstance(ev, dict):
         return None
-    return {"rule": status, **ev}
+    ev = {"rule": status, **ev}
+    return ev if _valid(ev) else None
+
+
+def _text(v, empty=False) -> bool:
+    return isinstance(v, str) and (empty or bool(v))
+
+
+def _digest(v) -> bool:
+    return isinstance(v, str) and (v == "" or bool(SHA256.fullmatch(v)))
+
+
+def _valid(m) -> bool:
+    """Whether a finding's evidence, or a decision's member, is whole: every part there, of
+    the right type, and enough to say which finding it is. Anything else binds nothing."""
+    if not isinstance(m, dict):
+        return False
+    m = dict(m)
+    if "recommended" in m and not _text(m.pop("recommended"), empty=True):
+        return False
+    keys = set(m)
+    if keys == {"unbound", "path"}:
+        return _text(m["unbound"]) and _text(m["path"])
+    if keys == {"rule", "group", "path", "sha256"}:
+        return (m["rule"] == "duplicate" and _text(m["path"])
+                and bool(SHA256.fullmatch(m["group"] if _text(m["group"]) else ""))
+                and m["sha256"] == m["group"])  # fmt: skip
+    if keys == {"rule", "kind", "material", "requirement", "path", "sha256"}:
+        return (all(_text(m[k]) for k in ("rule", "requirement", "path"))
+                and _text(m["kind"], True) and _text(m["material"], True)
+                and _digest(m["sha256"]))  # fmt: skip
+    if keys == {"rule", "object", "finding", "members"}:
+        obj, members = m["object"], m["members"]
+        if not (_text(m["rule"]) and _text(m["finding"]) and isinstance(obj, dict)
+                and all(_text(k) and _text(v, True) for k, v in obj.items())
+                and isinstance(members, list)):  # fmt: skip
+            return False
+        if not all(isinstance(x, list) and len(x) == 2 and _text(x[0]) and _digest(x[1])
+                   for x in members):  # fmt: skip
+            return False
+        if m["rule"] in ("no metadata", "same name twice"):  # about one file: that file
+            return len(members) == 1
+        return any(obj.get(k) for k in ("id", "name", "names"))  # about an object: which
+    return False
 
 
 def _shas(ev: dict) -> list[str]:
     if "members" in ev:
-        return [m[1] if isinstance(m, list) and len(m) == 2 else "" for m in ev["members"]]
+        return [m[1] for m in ev["members"]]
     return [ev.get("sha256", "")]
 
 
 def unbindable(row: dict) -> str:
     """Why a decision can't be bound to this finding, or "" if it can."""
     ev = row.get("_ev")
+    if row.get("_stale"):
+        return f"the report is older than the inventory ({row['_stale']}): check again"
     if ev is None:
-        return "it was found by an earlier SIPright, which didn't record what was checked"
+        return ("it was found by an earlier SIPright, which didn't record what was checked, "
+                "or its record can't be read")  # fmt: skip
     if not all(SHA256.fullmatch(s or "") for s in _shas(ev)):
         return "the inventory has no checksum for it (it couldn't be read)"
     return ""
@@ -260,7 +333,7 @@ def _members(d: dict) -> list | None:
         members = json.loads(d.get("members") or "")
     except ValueError:
         return None
-    if not isinstance(members, list) or not all(isinstance(m, dict) for m in members):
+    if not isinstance(members, list) or not all(_valid(m) for m in members):
         return None
     return members
 
@@ -400,17 +473,20 @@ def _ask(row: dict) -> str:
     return f"Please send new files: {what} should be {want}."
 
 
-def _apply_decisions(rows: list[dict], log: list[dict]) -> None:
+def _apply_decisions(rows: list[dict], log: list[dict], unmatched: list[dict]) -> None:
     """Splits, changed resolutions, requests and closings from decisions.csv, in order. A
     decision applies to the findings whose evidence is the same as when it was made, whatever
-    their issue is called now. One made before evidence was recorded closes nothing."""
+    their issue is called now, unless the report is older than the inventory. One made
+    before evidence was recorded closes nothing; one that matches nothing now is noted."""
     for d in log:
         members = _members(d)
         if members is None:
-            _legacy(rows, d)
+            if not _legacy(rows, d):
+                unmatched.append(d)
             continue
         keys = {_key(m) for m in members}
-        targets = [r for r in rows if _key(evidence(r, d["action"])) in keys]
+        targets = [r for r in rows if not r.get("_stale")
+                   and _key(evidence(r, d["action"])) in keys]  # fmt: skip
         _apply(targets, d)
 
 
@@ -424,6 +500,7 @@ def _apply(targets: list[dict], d: dict) -> None:
         if action == "resolution" and d.get("resolution") in RESOLUTIONS:
             r["resolution"] = d["resolution"]
             r["status"] = "open"
+            r["_routed"] = True
             if d["resolution"] == "producer" and not r["recommended"].startswith("Please send"):
                 r["recommended"] = _ask(r)
         elif action == "request sent" and r["status"] == "open":
@@ -437,19 +514,20 @@ def _apply(targets: list[dict], d: dict) -> None:
         r["decided_by"], r["reason"], r["note"] = d.get("by", ""), d.get("reason", ""), ""
 
 
-def _legacy(rows: list[dict], d: dict) -> None:
+def _legacy(rows: list[dict], d: dict) -> bool:
     """A decision without evidence: made before SIPright recorded it, or unreadable. A split
     or a request sent that names its files still applies to those paths (neither closes
     anything). One that closed, approved or rerouted files closes nothing now: its files are
     open again, with a note of the decision, until decided again."""
     files = set(filter(None, (d.get("files") or "").split(";")))
-    mine = [r for r in rows if r["issue"] == d["issue"] and (not files or r["file"] in files)]
+    mine = [r for r in rows if r["issue"] == d["issue"] and (not files or r["file"] in files)
+            and not r.get("_stale")]  # fmt: skip
     unreadable = bool(d.get("evidence_version"))
     if d["action"] in ("split", "request sent") and files and not unreadable:
         _apply(mine, d)
-        return
+        return True  # applied, or nothing to apply to: neither closes anything
     if d["action"] not in ("accept", "recommended", "resolution", "split", "request sent"):
-        return  # an override is a record of packaging, not a decision about findings
+        return True  # an override is a record of packaging, not a decision about findings
     what = {"accept": "accepted as it is", "recommended": "given its recommended option",
             "resolution": f"routed to {d.get('resolution') or 'another resolution'}",
             "split": "split off", "request sent": "requested"}[d["action"]]  # fmt: skip
@@ -463,6 +541,55 @@ def _legacy(rows: list[dict], d: dict) -> None:
     for r in mine:
         r["note"] = (f"needs review: {scope} was {what} by {d.get('by') or 'someone'} on "
                      f"{_when(d)}{why}, but {cause}; decide again to confirm it")  # fmt: skip
+    return bool(mine)
+
+
+def describe(d: dict) -> str:
+    """One earlier decision, for a notice: what, about which issue, by whom, when, why."""
+    files = [f for f in (d.get("files") or "").split(";") if f]
+    scope = (
+        "the whole issue"
+        if not files
+        else ", ".join(files[:3]) + (f" and {len(files) - 3} more" if len(files) > 3 else "")
+    )
+    why = f' ("{d["reason"]}")' if d.get("reason") else ""
+    return (f"{d['issue']}: {d['action']} for {scope}, by {d.get('by') or 'someone'} on "
+            f"{_when(d)}{why}")  # fmt: skip
+
+
+def _unmatched(rows: list[dict], unmatched: list[dict], notices: list | None) -> None:
+    """Earlier decisions that match no finding now: their issue names have changed (duplicate
+    groups were numbered), or the findings are gone. They close nothing, and which findings
+    they were about isn't guessed; but they're shown, so nobody thinks they still hold."""
+    review = [d for d in unmatched
+              if d["action"] in ("accept", "recommended", "resolution")]  # fmt: skip
+    if notices is not None:
+        notices += [f"an earlier decision no longer applies, review it: {describe(d)}"
+                    for d in review]  # fmt: skip
+    if any(d["issue"].startswith("duplicate-") for d in review):
+        for r in rows:
+            if r["rule"] == "duplicate" and r["status"] in OPEN and not r["note"]:
+                r["note"] = ("needs review: duplicates were decided before SIPright named "
+                             "groups by their contents, so those decisions can't be matched "
+                             "to groups now (see decisions.csv); decide again")  # fmt: skip
+
+
+def _separate_routes(rows: list[dict]) -> None:
+    """One resolution per issue. A reroute covers the files it was made for; a file found
+    since keeps its own resolution, so the rerouted files become an issue of their own
+    (image-dpi-as-decision), each with its own options."""
+    by_issue: dict[str, list[dict]] = {}
+    for r in rows:
+        by_issue.setdefault(r["issue"], []).append(r)
+    for issue, mine in by_issue.items():
+        kinds = {r["resolution"] for r in mine}
+        if len(kinds) == 1:
+            continue
+        unrouted = [r["resolution"] for r in mine if not r.get("_routed")]
+        keep = unrouted[0] if unrouted else mine[0]["resolution"]
+        for r in mine:
+            if r["resolution"] != keep:
+                r["issue"] = f"{issue}-as-{r['resolution']}"
 
 
 def issues(rows: list[dict]) -> dict[str, dict]:
@@ -506,7 +633,8 @@ def run(folder, spec_path=None, out=None, log=print, tools=None) -> list[dict]:
         raise ValueError(f"there's no issues.csv in {folder}: check the submission first")
     if spec_path:  # remembered, so decide and request resolve issues the same way
         submission.update(folder, spec=str(Path(spec_path).resolve()))
-    rows = gather(folder, spec_for(folder, spec_path), tools)
+    notices: list[str] = []
+    rows = gather(folder, spec_for(folder, spec_path), tools, notices)
     out = Path(out) if out else folder / "outstanding.csv"
     csvio.write(out, [{k: r.get(k, "") for k in FIELDS} for r in rows], FIELDS)
     found = issues(rows)
@@ -518,6 +646,12 @@ def run(folder, spec_path=None, out=None, log=print, tools=None) -> list[dict]:
     log(f"{len(still)} open issue{'s' if len(still) != 1 else ''} of {len(found)}: "
         f"{by['producer']} for the producer, {by['fix']} to fix safely, "
         f"{by['decision']} to decide; see {out}")  # fmt: skip
+    stale = sum(1 for r in rows if r.get("_stale"))
+    if stale:
+        log(f"{stale} finding{'s are' if stale != 1 else ' is'} from a report older than the "
+            "inventory, and held until the submission is checked again")  # fmt: skip
+    for n in notices:
+        log(n)
     return rows
 
 
@@ -555,6 +689,12 @@ def decide(folder, issue: str, *, as_=None, accept=False, recommended=False, spl
                 "--file for each of the others. Nothing was recorded."
             )
     members = [evidence(r, action) for r in selected]
+    bad = [r["file"] for r, m in zip(selected, members, strict=True) if not _valid(m)]
+    if bad:  # never record what replay couldn't read back
+        raise ValueError(
+            f"{issue}: what was found about {', '.join(bad[:10])} can't be "
+            "recorded with a decision: check again. Nothing was recorded."
+        )
     record = {"members": members, "profile": _profile(folder, spec_path)}
     if as_:
         if as_ not in RESOLUTIONS:

@@ -17,7 +17,7 @@ import yaml
 from sipright import csvio, materials
 
 FIELDS = ["path", "kind", "material", "rule", "expected", "found", "severity", "why",
-          "requirement"]  # fmt: skip
+          "requirement", "sha256"]  # fmt: skip
 SHOWN = ("expected", "why", "severity", "resolution", "ask")  # words, not the requirement
 
 
@@ -300,8 +300,10 @@ def run(inventory, spec_path, out, log=print, metadata=None, map_path=None) -> C
                    "assumed": "assumed: nothing said"}[s["source"]]  # fmt: skip
             log(f"  {s['files']:>6,}  {s['label']}, {how}")
     found += list(issues(rows, spec))
+    digest = {r["path"]: r.get("sha256", "") for r in rows}
     for i in found:  # anything else (a material warning): its rule and what it expected
         i.setdefault("requirement", requirement(rule=i["rule"], expected=i.get("expected", "")))
+        i["sha256"] = digest.get(i["path"], "")  # the contents checked, to tell a stale report
     csvio.write(out, found, FIELDS)
     counts = Counter((i["severity"], i["rule"]) for i in found)
     bad = len({i["path"] for i in found if i["severity"] == "error"})

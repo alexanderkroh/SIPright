@@ -226,7 +226,8 @@ def guided(out_dir) -> dict:
     its digital objects (ready, on hold, or with a problem), and its decision record."""
     out_dir = Path(out_dir)
     rec = submission.read(out_dir)
-    rows = resolve.gather(out_dir, resolve.spec_for(out_dir))
+    notices: list[str] = []
+    rows = resolve.gather(out_dir, resolve.spec_for(out_dir), notices=notices)
     found = resolve.issues(rows)
     by_issue: dict[str, list[dict]] = {}
     for r in rows:
@@ -318,6 +319,7 @@ def guided(out_dir) -> dict:
         "standard": f"{pinned['name']}, version {pinned['version']}" if pinned else "",
         "profile": pinned,
         "issues": issues,
+        "notices": notices,
         "fix_ids": fix_ids,
         "needs_tool": missing,
         "advice": list(advice.values()),

@@ -3,8 +3,9 @@
 **What it does.** Compares an inventory with a metadata spreadsheet, both ways round, and
 writes `orphans.csv`. Nothing is changed.
 
-Each row's `evidence` is what the finding is about, as JSON: the object as the sheet names it,
-the finding (without its row number, since rows move), and the files concerned with the
+Each row's `evidence` is what the finding is about, as JSON: the object (its identifier, as
+packaging gives it, and the names in its row), the finding (without its row number, since
+rows move), and the files concerned with the
 SHA-256 the inventory recorded. A decision about the finding is bound to it (see
 [resolutions](resolutions.md)).
 

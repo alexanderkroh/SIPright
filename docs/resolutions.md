@@ -97,7 +97,9 @@ each finding it covers (`members`, as JSON) as it was when the decision was made
   and the requirement as it took effect, with its actual values (`requirement` in
   `issues.csv`; a rule's `expected` is only how it's described);
 - for a duplicate: the group's full SHA-256 and the copy's path;
-- for an object: its name in the sheet, the finding, and its files with their SHA-256s.
+- for an object: its identifier as packaging gives it (`object_id`, or the file's name when
+  that column names the files, or `local_id`) and the names in its row, the finding, and its
+  files with their SHA-256s. Not the row's number: rows can be reordered.
 
 A decision applies to a finding only while all of that is the same. Accepting a whole issue
 accepts the files in it then: a file that fails the same rule later, a file replaced at the
@@ -121,10 +123,24 @@ checksum is the one the inventory recorded, not a fresh reading at decision time
 A file with the same contents as one decided under another name has a `note` saying so: a
 clue that it was renamed, for you to confirm by deciding again. It isn't decided for you.
 
+**A report older than the inventory decides nothing.** `issues.csv`, `duplicates.csv` and
+`orphans.csv` record the SHA-256 of each file they're about. If the inventory has been taken
+again since and a file has changed or gone, its findings are open, whatever was decided,
+with a `note` saying to check again, and can't be decided until they are: their objects stay
+on hold. No file is read to find this out; the inventory is compared with the reports.
+
+**A reroute covers the files it was made for.** If an issue is changed to another resolution
+with `--as`, and a file fails the same rule later, the new file keeps the rule's own
+resolution, and the rerouted files become an issue of their own named for it, like
+`image-dpi-as-decision`, so each can be decided on its own.
+
 **Decisions made before SIPright recorded this** (a `decisions.csv` without
 `evidence_version`) close nothing now. Their files are open again, holding their objects,
 with a `note` of who decided, when and why, and whether for the whole issue or the file.
-Deciding again confirms it; the old decision stays in `decisions.csv`. Splits and requests
+Deciding again confirms it; the old decision stays in `decisions.csv`. An earlier decision
+whose issue no longer exists (duplicate groups were numbered, `duplicate-1`, and are now
+named by their checksum) isn't matched to anything: `outstanding` lists it, and the guided
+view shows it under "Earlier decisions to review", and open duplicates say why. Splits and requests
 sent that named their files still apply to those files, since neither closes anything.
 Results checked by an earlier SIPright need checking again before files can be accepted:
 `issues.csv` and `orphans.csv` then record what each finding was checked against. Decisions are the curator's record of review, not changes to the files,
