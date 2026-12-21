@@ -696,3 +696,87 @@ def test_legacy_duplicate_decisions_are_shown_not_applied(tmp_path):
     notices = appmod.guided(b.r)["notices"]
     assert notices and "an earlier curator" in notices[0]
     assert len(submission.decisions(b.r)) == 1
+
+
+# ---- #16, second review of PR #20 -------------------------------------------------------------
+
+
+def test_evidence_must_describe_its_own_row(tmp_path):
+    """Evidence copied from a.tif's row to b.tif's doesn't release b.tif."""
+    b = Batch(tmp_path)
+    b.rules = []
+    b.file("a.tif", "A").file("b.tif", "B")
+    b.sheet = [{"File Name": "other.tif", "Count": "1"}]
+    b.check()
+    assert b.open("no metadata") == {"a.tif", "b.tif"}
+    b.decide("no-metadata", accept=True, files=["a.tif"], reason="a cover sheet")
+    assert b.check().open("no metadata") == {"b.tif"}
+    rows = csvio.read(b.r / "orphans.csv")
+    ev = {r["path"]: r["evidence"] for r in rows if r["status"] == "no metadata"}
+    for r in rows:
+        if r.get("path") == "b.tif":
+            r["evidence"] = ev["a.tif"]
+    csvio.write(b.r / "orphans.csv", rows, match.FIELDS)
+    resolve.run(b.r, log=lambda *_: None)
+    assert b.open("no metadata") == {"b.tif"}
+    hold = resolve.hold(resolve.gather(b.r, resolve.spec_for(b.r)))
+    assert "b.tif" in hold["paths"]
+    with pytest.raises(ValueError, match=r"b\.tif"):
+        b.decide("no-metadata", accept=True, files=["b.tif"])
+
+
+def test_object_evidence_must_name_its_own_object_and_rule(tmp_path):
+    def ev(**kw):
+        return json.dumps({"object": {"id": "ONE", "names": "a.tif"}, "finding": "count 2",
+                           "members": [], **kw})  # fmt: skip
+
+    row = {"status": "file count", "name": "a.tif", "path": ""}
+    assert resolve._object_evidence(row, ev())
+    assert resolve._object_evidence({**row, "name": "b.tif"}, ev()) is None  # another cell
+    assert resolve._object_evidence(row, ev(rule="no file")) is None  # a rule of its own
+    named = {"status": "no file", "name": "x.tif", "path": ""}
+    good = json.dumps({"object": {"id": "", "names": "x.tif", "name": "x.tif"},
+                       "finding": "not found on disk", "members": []})  # fmt: skip
+    assert resolve._object_evidence(named, good)
+    assert resolve._object_evidence({**named, "name": "y.tif"}, good) is None
+    one = {"status": "same name twice", "name": "p.tif", "path": "a/p.tif"}
+    twice = json.dumps({"object": {"id": "", "names": "p.tif", "name": "p.tif"},
+                        "finding": "2 files share this name",
+                        "members": [["a/p.tif", "f" * 64]]})  # fmt: skip
+    assert resolve._object_evidence(one, twice)
+    assert resolve._object_evidence({**one, "path": "b/p.tif"}, twice) is None
+
+
+def test_a_closing_decision_must_be_bound_when_it_is_read(tmp_path):
+    """A routing decision about an unbindable finding, edited into an acceptance, accepts
+    nothing; the file stays held and the row stays in the history."""
+    b = Batch(tmp_path).file("a.tif").check()
+    rows = csvio.read(b.r / "issues.csv")
+    csvio.write(b.r / "issues.csv", rows, [f for f in check.FIELDS if f != "requirement"])
+    resolve.run(b.r, log=lambda *_: None)
+    b.decide("image-dpi", as_="producer", reason="ask for a rescan")
+    log = csvio.read(b.r / submission.DECISIONS)
+    assert json.loads(log[0]["members"]) == [{"unbound": "dpi", "path": "a.tif"}]
+    log[0]["action"] = "accept"
+    csvio.write(b.r / submission.DECISIONS, log, list(log[0]))
+    resolve.run(b.r, log=lambda *_: None)
+    (row,) = b.rows_of("image-dpi")
+    assert row["status"] == "open" and "can't be read" in row["note"]
+    assert "a.tif" in resolve.hold(resolve.gather(b.r, resolve.spec_for(b.r)))["paths"]
+    assert csvio.read(b.r / submission.DECISIONS)[0]["action"] == "accept"
+
+
+def test_a_closing_decision_without_a_checksum_closes_nothing(tmp_path):
+    b = Batch(tmp_path).file("a.tif").file("b.tif")
+    b.rows["b.tif"]["sha256"] = ""
+    b.check()
+    b.decide("image-dpi", as_="producer", files=["b.tif"], reason="ask for a rescan")
+    log = csvio.read(b.r / submission.DECISIONS)
+    log[0]["action"] = "accept"  # a closure of an unreadable file, never allowed by decide
+    csvio.write(b.r / submission.DECISIONS, log, list(log[0]))
+    b.check()
+    assert b.open() == {"a.tif", "b.tif"}
+    assert "can't be read" in {x["file"]: x["note"] for x in b.rows_of()}["b.tif"]
+    # Routing still applies as recorded
+    b.decide("image-dpi", as_="producer", files=["b.tif"], reason="ask again")
+    assert {x["file"]: x["resolution"] for x in b.check().rows_of()}["b.tif"] == "producer"
