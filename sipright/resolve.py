@@ -53,7 +53,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from sipright import csvio, fixes, submission
-from sipright.objects import split_names
+from sipright.objects import name_key, split_names
 
 FIELDS = ["issue", "resolution", "rule", "file", "found", "expected", "why", "recommended",
           "status", "decided_by", "reason", "note"]  # fmt: skip
@@ -262,7 +262,10 @@ def _object_evidence(row: dict, text: str) -> dict | None:
     if status == "no metadata":
         return ev if not obj else None
     name = row.get("name") or ""
-    if status in PER_NAME and obj.get("name") != name:
+    if status == "same name twice":  # the row has the file's name, the evidence the sheet's
+        if name_key(obj.get("name") or "") != name_key(name):  # as the matcher found it
+            return None
+    elif status in PER_NAME and obj.get("name") != name:
         return None
     if status not in PER_NAME and obj.get("names") != name:  # file count: the row's cell
         return None

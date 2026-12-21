@@ -42,6 +42,11 @@ def _clean(name: str) -> str:
     return PurePosixPath(name.strip().replace("\\", "/")).name.lower()
 
 
+def name_key(name: str) -> str:
+    """A name as the Index looks it up: its last part, whatever its case."""
+    return _clean(name)
+
+
 class Index:
     """Files by name, for resolving the names in a sheet. ``items`` are (path, thing) pairs:
     the thing is what comes back (a Path, an inventory row)."""
