@@ -162,11 +162,13 @@ An object fails, and isn't packaged, if any of its files:
   rescan saved under the same name and size, with its date put back, is caught here; size
   and date can't show it);
 - **changes while it's packaged**: its size, date (to the nanosecond) or inode differs
-  between when its object was put together and when its bytes were read, or fewer or more
+  between when its object was put together and when its bytes were read; or its change time
+  differs between just before and just after the read (any write changes it, even one to a
+  part already read with the date put back, and nothing can set it back); or fewer or more
   bytes were read than its size. This is what catches a change when there's no inventory to
   compare with;
-- **can't be read**, or **can't be written into the package** (a full disk, say): the
-  reason is given, and which it was, the batch's file or the package.
+- **can't be read**, even to be examined, or **can't be written into the package** (a full
+  disk, say): the reason is given, and which it was, the batch's file or the package.
 
 `packages.csv` names the file and the reason. A failed object isn't in the batch manifest,
 and the others go ahead. In the app, it isn't marked packaged: it shows *Packaging failed*
@@ -178,7 +180,10 @@ Each package is built under a temporary name (`.IDENTIFIER.zip.part`, `.IDENTIFI
 place is all or nothing: an earlier package is moved aside (`.NAME.old`), the new one moved
 in, and the earlier one deleted only once every part is in place. If any step fails, what
 was put in place is removed and the earlier package moved back, so a manifest's folder and
-its `.checkm` never come from different runs.
+its `.checkm` never come from different runs. If moving one back fails too, `packages.csv`
+names each backup that's still aside and where it belongs (*put …/.obj1.checkm.old back as
+…/obj1.checkm*). Until that's done, packaging the object again is refused rather than
+overwriting the backup, which may be the only copy of the earlier package.
 
 So an earlier run's good package of an object that fails now is kept, and `packages.csv`
 says what became of it, judged by its own checksums: *unchanged* if its files still match
@@ -207,6 +212,11 @@ inventory used to read nothing, since their files are links; now they read the w
 once. For a 2 TB video batch on a disk that reads 200 MB/s, that's about three hours. When
 an object fails and an earlier package of it is a manifest or transfer, that earlier
 package's files are read once more to say whether it's still intact.
+
+Change times are kept by the file system, not set by anyone, which is what makes them
+trustworthy here; but anything that touches a file's metadata during packaging (an indexer
+adding an attribute, a permissions change) changes them too, and stops the object. That
+errs on the safe side: package it again.
 
 **Not covered**: once packaged, a manifest's or transfer's files are still the batch's files
 (hard links), so a later change to the batch changes the package. Verification here is at

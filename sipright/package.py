@@ -278,14 +278,20 @@ def _open_out(path: Path):
     return Path(path).open("xb")
 
 
-def _verify(f: dict, read_from: Path, write=None, written_to: str = "") -> None:
+def _verify(f: dict, read_from: Path, write=None, written_to: str = "") -> tuple:
     """Read the bytes being exported once (the source, as written into a zip or copied into
     an object's folder; or the file already placed there as a link) and check them: the file
     mustn't have changed since its object was assembled, and its digests must match the
-    inventory's where it has them. Each block goes to ``write`` if given. A failure to read
-    is the source's; a failure to write is the package's (``written_to`` says where). Sets
-    f's md5 and sha256 from those bytes, and which were compared with earlier evidence."""
+    inventory's where it has them, and it mustn't change while it's read: its change time is
+    taken just before and just after. Each block goes to ``write`` if given. A failure to
+    read is the source's; a failure to write is the package's (``written_to`` says where).
+    Sets f's md5 and sha256 from those bytes, and which were compared with earlier evidence.
+    Returns the file's state as it was just after the read."""
     md5, sha256, read = hashlib.md5(), hashlib.sha256(), 0
+    try:  # for a link, taken after the link is made: making it changes the change time
+        before = _snapshot(read_from)
+    except OSError as e:
+        raise ExportFailed(f"{f['rel']} couldn't be read: {e.strerror or e}") from None
     blocks = iter(_blocks(read_from))
     while True:
         try:
@@ -306,10 +312,13 @@ def _verify(f: dict, read_from: Path, write=None, written_to: str = "") -> None:
                     f"{e.strerror or e}"
                 ) from None
     try:
+        after = _snapshot(read_from)
         now = _state(f["path"])
     except OSError as e:
         raise ExportFailed(f"{f['rel']} couldn't be read: {e.strerror or e}") from None
-    if now != f["state"] or read != f["size"]:
+    # A write while it was read (even to a block already read, with its date put back)
+    # changes its change time; a change since its object was assembled, its size or date
+    if after != before or now != f["state"] or read != f["size"]:
         raise ExportFailed(f"{f['rel']} changed while being packaged; check the batch again")
     got = {"md5": md5.hexdigest(), "sha256": sha256.hexdigest()}
     for alg in DIGESTS:
@@ -321,36 +330,37 @@ def _verify(f: dict, read_from: Path, write=None, written_to: str = "") -> None:
                 "check keeps the old checksum of a file whose size and date are the same)"
             )
     f.update(got, verified=[a for a in DIGESTS if f["evidence"].get(a)])
+    return after
 
 
 def _stage(f: dict, dst: Path) -> bool:
     """Put a payload file in an object's folder and verify it there. A hard link where it can
     be (no second copy), then the placed file is read; otherwise a copy, verified in the same
-    read that makes it. Returns whether it was copied. Each placed file's state is kept, to
-    be checked again with the rest of its object before the object is put in place."""
+    read that makes it. Returns whether it was copied. Each placed file's state, as it was
+    when its read ended, is kept, to be checked again with the rest of its object before the
+    object is put in place."""
     try:
         os.link(f["path"], dst)
         copied = False
     except OSError:  # another drive, or a link not allowed: copy it instead
         copied = True
-    if copied:
-        try:
-            out = _open_out(dst)
-        except OSError as e:
-            raise ExportFailed(
-                f"{f['rel']} couldn't be written to the package ({dst.parent}): {e.strerror or e}"
-            ) from None
-        with out:
-            _verify(f, f["path"], out.write, written_to=str(dst.parent))
-    else:
-        _verify(f, dst)
+    if not copied:
+        f["staged"] = (dst, _verify(f, dst))  # the batch's own file: no gap to change in
+        return False
     try:
-        f["staged"] = (dst, _snapshot(dst))
+        out = _open_out(dst)
     except OSError as e:
         raise ExportFailed(
-            f"{f['rel']} couldn't be read in the package: {e.strerror or e}"
+            f"{f['rel']} couldn't be written to the package ({dst.parent}): {e.strerror or e}"
         ) from None
-    return copied
+    with out:
+        _verify(f, f["path"], out.write, written_to=str(dst.parent))
+    try:  # the copy is this package's own; written and closed, it's what goes out
+        f["staged"] = (dst, _snapshot(dst))
+    except OSError as e:
+        why = e.strerror or e
+        raise ExportFailed(f"{f['rel']} couldn't be read in the package: {why}") from None
+    return True
 
 
 def _recheck(files: list[dict]) -> None:
@@ -458,37 +468,55 @@ def _move(src: Path, dst: Path) -> None:
     os.replace(src, dst)
 
 
+class Unrestored(ExportFailed):
+    """Putting a package in place failed, and so did putting an earlier one back: the
+    message says which backup holds what, and where it belongs."""
+
+
 def _publish(pairs: list[tuple[Path, Path]]) -> None:
     """Put a package built under temporary names in place: each (built, final) pair, all or
-    none. An earlier package is moved aside first and deleted only once every part is in
-    place; if any step fails, what was put in place is removed and the earlier package
-    moved back, so a manifest's folder and its .checkm never come from different runs."""
+    none. An earlier package is moved aside first (.NAME.old) and deleted only once every
+    part is in place; if any step fails, what was put in place is removed and the earlier
+    package moved back, so a manifest's folder and its .checkm never come from different
+    runs. A backup an earlier run couldn't put back is never overwritten: it may be the only
+    copy of that package."""
+    for _, final in pairs:
+        backup = final.with_name(f".{final.name}.old")
+        if backup.exists() or backup.is_symlink():
+            raise Unrestored(
+                f"the package couldn't be put in place: {backup} is still there from a run "
+                f"that couldn't put it back; it may be the only copy of the earlier package, "
+                f"so put it back as {final} (or remove it) first"
+            )
     aside: list[tuple[Path, Path | None]] = []  # (final, where its earlier version went)
     placed: list[Path] = []
     try:
         for built, final in pairs:
             backup = None
-            if final.exists():
+            if final.exists() or final.is_symlink():
                 backup = final.with_name(f".{final.name}.old")
-                _discard(backup)
                 _move(final, backup)
             aside.append((final, backup))
             _move(built, final)
             placed.append(final)
     except OSError as e:
-        restored = True
+        why = e.strerror or e
         for final in reversed(placed):
             _discard(final)
+        stuck = []
         for final, backup in reversed(aside):
             if backup is not None:
                 try:
                     _move(backup, final)
                 except OSError:
-                    restored = False
-        raise ExportFailed(
-            f"the package couldn't be put in place: {e.strerror or e}"
-            + ("" if restored else f"; the earlier package is in {aside[0][1]}, put it back")
-        ) from None
+                    stuck.append((backup, final))
+        if stuck:
+            where = "; ".join(f"put {b} back as {f}" for b, f in reversed(stuck))
+            raise Unrestored(
+                f"the package couldn't be put in place: {why}; nor could all of the earlier "
+                f"package be put back: {where}"
+            ) from None
+        raise ExportFailed(f"the package couldn't be put in place: {why}") from None
     for _, backup in aside:
         if backup is not None:
             _discard(backup)
@@ -719,7 +747,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
             elif ids:
                 problem = f"on hold: open issue{'s' if len(ids) != 1 else ''} {', '.join(ids)}"
                 held += 1
-        files = []
+        files, unreadable = [], False
         for p in paths if not problem else []:
             rel = p.relative_to(root).as_posix()
             inv = known.get(rel, {})
@@ -727,6 +755,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
                 state = _state(p)
             except OSError as e:
                 problem = f"{rel} couldn't be read: {e.strerror or e}"
+                unreadable = True  # an attempt that failed, not a problem with the sheet
                 break
             files.append(
                 {
@@ -746,7 +775,7 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
                     ),
                 }
             )
-        if len({f["name"].lower() for f in files}) != len(files):
+        if not problem and len({f["name"].lower() for f in files}) != len(files):
             problem = "two files share a name"
         clash = next((f["name"] for f in files if f["name"].lower() in RESERVED), None)
         if clash and not problem and merritt:
@@ -765,6 +794,8 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
                 seen_names[safe_name(identifier).lower()] = line
         if problem:
             report.append({**rec, "problem": problem})
+            if unreadable:  # tried, and failed: the app no longer counts it as packaged
+                failed.append(oid or local)
             log(f"skip  {rec['object_id'] or f'row {line}'}: {problem}")
             continue
         folder = safe_name(identifier)
@@ -901,7 +932,9 @@ def run(root, metadata, map_path, out, inventory=None, base_url=None, log=print,
             continue
         except ExportFailed as e:
             _discard(built, built_manifest)
-            problem = str(e) + _earlier(final, form, out / f"{folder}.checkm")
+            problem = str(e)
+            if not isinstance(e, Unrestored):  # otherwise it says what became of it
+                problem += _earlier(final, form, out / f"{folder}.checkm")
             failed.append(identifier)
             report.append({**rec, "problem": problem, "fixity": ""})
             log(f"skip  {identifier}: {problem}")
