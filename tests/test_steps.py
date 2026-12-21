@@ -984,3 +984,102 @@ def test_a_missing_spaced_name_isnt_vouched_for_by_its_unspaced_neighbour(tmp_pa
     _, log = _apply(tmp_path, root, [_g("a.tif ", "keep"), _g("dupe.tif", "remove")], mode)
     assert log[("dupe.tif", "remove")]["result"] == "skipped"
     assert (root / "dupe.tif").read_bytes() == COPY
+
+
+# ---- second review of #18: the run never removes more than its preview authorized ---------
+
+
+def _authorized(preview, done):
+    """What the run removed is within what the unchanged preview said it would remove."""
+    would = {k for k, v in preview.items() if k[1] == "remove" and v["result"] == "would do"}
+    did = {k for k, v in done.items() if k[1] == "remove" and v["result"] == "done"}
+    return did <= would
+
+
+@pytest.mark.parametrize("mode", ["quarantine", "delete"])
+@pytest.mark.parametrize("order", ["move first", "remove first"])
+def test_a_keeper_restored_from_quarantine_is_judged_alike(tmp_path, mode, order):
+    """Second review, 1: _removed/a.tif is moved back to a.tif and b.tif removed. Where a
+    keeper is read from isn't where it's judged: it ends up in the collection, so it can
+    vouch, in the preview and the run alike."""
+    root = _dupes(tmp_path, names=("_removed/a.tif", "b.tif"))
+    rows = [_g("_removed/a.tif", "move", target="a.tif"), _g("b.tif", "remove")]
+    if order == "remove first":
+        rows.reverse()
+    _, preview = _apply(tmp_path, root, rows, "preview")
+    _, done = _apply(tmp_path, root, rows, mode)
+    assert _agree(preview, done) and _authorized(preview, done)
+    assert preview[("b.tif", "remove")]["result"] == "would do"
+    assert (root / "a.tif").read_bytes() == COPY
+
+
+@pytest.mark.parametrize("mode", ["quarantine", "delete"])
+@pytest.mark.parametrize("order", ["move first", "remove first"])
+def test_a_move_whose_folder_is_a_file_doesnt_let_a_removal_through(tmp_path, mode, order):
+    """Second review, 2: _removed/x is a file, so a.tif can't be moved to _removed/x/a.tif.
+    The plan sees that: the move isn't done, and b.tif's removal is judged the same way in
+    the preview and the run."""
+    root = _dupes(tmp_path, names=("a.tif", "b.tif"))
+    (root / "_removed").mkdir()
+    (root / "_removed" / "x").write_bytes(b"a file, not a folder")
+    rows = [_g("a.tif", "move", target="_removed/x/a.tif"), _g("b.tif", "remove")]
+    if order == "remove first":
+        rows.reverse()
+    _, preview = _apply(tmp_path, root, rows, "preview")
+    _, done = _apply(tmp_path, root, rows, mode)
+    assert _agree(preview, done) and _authorized(preview, done)
+    assert preview[("a.tif", "move")]["result"] == "skipped"
+    assert "isn't a folder" in preview[("a.tif", "move")]["detail"]
+    assert _valid_copies(root)
+
+
+@pytest.mark.parametrize("mode", ["quarantine", "delete"])
+@pytest.mark.parametrize("order", ["move first", "remove first"])
+def test_a_move_that_fails_in_the_run_doesnt_enable_a_removal(tmp_path, mode, order,
+                                                              monkeypatch):  # fmt: skip
+    """The preview excluded b.tif's removal because its keeper was going to quarantine; in
+    the run, that move fails for a reason no plan could see. The keeper is still where it
+    was, but the removal waits for a fresh preview rather than going ahead."""
+    root = _dupes(tmp_path, names=("a.tif", "b.tif"))
+    rows = [_g("a.tif", "move", target="_removed/kept/a.tif"), _g("b.tif", "remove")]
+    if order == "remove first":
+        rows.reverse()
+    _, preview = _apply(tmp_path, root, rows, "preview")
+    real = apply.shutil.move
+
+    def move(src, dst):
+        if Path(src).name == "a.tif":
+            raise OSError(5, "Input/output error")
+        return real(src, dst)
+
+    monkeypatch.setattr(apply.shutil, "move", move)
+    _, done = _apply(tmp_path, root, rows, mode)
+    assert _authorized(preview, done)
+    entry = done[("b.tif", "remove")]
+    assert entry["result"] == "skipped" and "preview again" in entry["detail"]
+    assert (root / "b.tif").read_bytes() == COPY
+
+
+@pytest.mark.parametrize("mode", ["quarantine", "delete"])
+def test_a_move_that_fails_in_the_run_cant_vouch_even_where_the_preview_said_yes(
+    tmp_path, mode, monkeypatch
+):
+    """The preview authorized b.tif's removal against a.tif at moved/a.tif; the move fails in
+    the run. Nothing removed goes beyond the preview, and the keeper's move not happening
+    stops the removal it was to vouch for."""
+    root = _dupes(tmp_path, names=("a.tif", "b.tif"))
+    rows = [_g("a.tif", "move", target="moved/a.tif"), _g("b.tif", "remove")]
+    _, preview = _apply(tmp_path, root, rows, "preview")
+    assert preview[("b.tif", "remove")]["result"] == "would do"
+    real = apply.shutil.move
+
+    def move(src, dst):
+        if Path(src).name == "a.tif":
+            raise OSError(5, "Input/output error")
+        return real(src, dst)
+
+    monkeypatch.setattr(apply.shutil, "move", move)
+    _, done = _apply(tmp_path, root, rows, mode)
+    assert _authorized(preview, done)
+    assert done[("b.tif", "remove")]["result"] == "skipped"
+    assert _valid_copies(root)
