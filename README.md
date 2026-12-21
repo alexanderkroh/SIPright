@@ -207,12 +207,19 @@ objects. It is not an official file of either, and both programs update their gu
 check it against the current versions before relying on it. Each file says which
 documents it follows, and notes what it can't check.
 
+## Contributing
+
+Start with the [shared workflow](AGENTS.md) and [engineering guide](docs/engineering.md).
+The [roadmap](docs/roadmap.md) describes project direction. See the
+[issue queue](https://github.com/alexanderkroh/SIPright/issues) for current work.
+
 ## Credits
 
-Conceived and directed by Alex Kroh; implemented in collaboration with Claude, the AI model
-by Anthropic. Alex sets SIPright's purpose and audience, tests it and decides what goes in,
-drawing on his work in audiovisual digitization and preservation. Claude writes most of the
-code, tests and documentation. [docs/provenance.md](docs/provenance.md) records where each design
-decision came from.
+Alex Kroh conceived and directs SIPright, drawing on his work in audiovisual
+digitization and preservation. He sets its purpose and audience, tests it and
+decides what is merged. Claude (Anthropic) writes most of the code, tests and
+documentation. ChatGPT (OpenAI) helps scope issues, review designs and
+independently test proposed changes. The [design history](docs/provenance.md)
+records how these decisions were made.
 
 MIT licensed.
