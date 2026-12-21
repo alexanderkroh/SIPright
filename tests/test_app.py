@@ -381,3 +381,51 @@ def test_packaged_objects_are_recorded_and_results_kept_apart(
     other.mkdir()
     job = wait(app, call(app, "/api/run/check", {**body, "folder": str(other)})[1])
     assert job["status"] == "failed" and "already holds the results for" in job["error"]
+
+
+def test_a_failed_repackaging_isnt_left_marked_packaged(app, delivery, tmp_path, monkeypatch,
+                                                        needs_ffmpeg):  # fmt: skip
+    """Review of #17, finding 4: both objects are packaged; one file is then replaced (the
+    same size, its date put back) and packaging run again against the old inventory. The
+    failed object's current status says so, and its earlier packaging is kept as history."""
+    import os
+
+    from conftest import make_sheet
+
+    from sipright import submission
+
+    monkeypatch.setattr(appmod, "home_dir", lambda: tmp_path / "sipright")
+    sheet = make_sheet(tmp_path / "metadata.xlsx")
+    out = tmp_path / "sipright" / "Batch 07"
+    body = {"folder": str(delivery), "out": str(out), "profile": "meap", "sheet": str(sheet),
+            "map_path": ""}  # fmt: skip
+    assert wait(app, call(app, "/api/run/check", body)[1])["status"] == "done"
+    job = wait(app, call(app, "/api/run/package", body)[1])
+    first = submission.read(out)["packaged"]["meap1234_tasc_001_a"]
+    wav = delivery / "audio" / "meap1234_tasc_001_a.wav"
+    st, data = wav.stat(), bytearray(wav.read_bytes())
+    data[-1] ^= 0xFF
+    wav.write_bytes(bytes(data))
+    os.utime(wav, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+    job = wait(app, call(app, "/api/run/package", body)[1])  # no check: the old inventory
+    assert job["status"] == "done", job["error"]
+    rec = submission.read(out)
+    assert set(rec["packaged"]) == {"meap1234_reel_001"}
+    failed = rec["package_failed"]["meap1234_tasc_001_a"]
+    assert "meap1234_tasc_001_a.wav" in failed["problem"]
+    assert failed["earlier"] == first  # the earlier packaging, kept as history
+    view = {o["object_id"]: o for o in job["result"]["guided"]["objects"]}
+    assert view["meap1234_tasc_001_a"]["packaged"] is None
+    assert view["meap1234_tasc_001_a"]["package_failed"]["problem"] == failed["problem"]
+    assert view["meap1234_reel_001"]["packaged"]
+    assert call(app, "/api/submissions")[1]["submissions"][0]["packaged"] == 1
+
+    assert "reading every file again" in failed["problem"]  # a quick check wouldn't do
+    # Checked again, every file read: the file as it is now is on record, and packaging it
+    # clears the failure
+    assert wait(app, call(app, "/api/run/check", {**body, "full": True})[1])["status"] == "done"
+    assert wait(app, call(app, "/api/run/package", body)[1])["status"] == "done"
+    rec = submission.read(out)
+    assert set(rec["packaged"]) == {"meap1234_reel_001", "meap1234_tasc_001_a"}
+    assert not rec.get("package_failed")
