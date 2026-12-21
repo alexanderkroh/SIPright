@@ -69,6 +69,19 @@ def _place(root: Path, rel: str) -> str | None:
     return inside.as_posix().casefold()
 
 
+def _not_a_folder(root: Path, rel: str) -> str:
+    """The first folder on the way to a path that's there but isn't a folder, if any."""
+    try:
+        parts = PurePosixPath(_norm(rel)).parts[:-1]
+    except ValueError:
+        return ""
+    for n in range(1, len(parts) + 1):
+        step = root.joinpath(*parts[:n])
+        if os.path.lexists(step) and not step.is_dir():
+            return "/".join(parts[:n])
+    return ""
+
+
 def _quarantined(key: str | None) -> bool:
     q = QUARANTINE.casefold()
     return key is not None and (key == q or key.startswith(q + "/"))
@@ -94,9 +107,8 @@ class Unsure(ValueError):
     """A copy that can't be trusted, and why."""
 
 
-def _regular(root: Path, path: Path, rel: str) -> None:
-    """A real file in the collection: not a link, not resolving outside it, not in
-    quarantine."""
+def _file(path: Path, rel: str) -> None:
+    """A real file, safe to read: there, not a link, not a folder or device."""
     try:
         st = os.lstat(path)
     except FileNotFoundError:
@@ -107,6 +119,12 @@ def _regular(root: Path, path: Path, rel: str) -> None:
         raise Unsure(f"{rel} is a link, not a copy")
     if not stat.S_ISREG(st.st_mode):
         raise Unsure(f"{rel} isn't a file")
+
+
+def _regular(root: Path, path: Path, rel: str) -> None:
+    """A real file in the collection: not a link, not resolving outside it, not in
+    quarantine."""
+    _file(path, rel)
     try:
         inside = path.resolve().relative_to(root)
     except ValueError:
@@ -200,6 +218,9 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
                 for j in removals:
                     if key[j] == key[i]:
                         blocked[j] = f"this sheet also moves {rows[i]['path']}; neither is done"
+        for i in moves:
+            if i not in blocked and (wrong := _not_a_folder(root, destination(i))):
+                blocked[i] = f"{wrong} isn't a folder, so nothing can be moved into it"
         ends = [k for i in moves for k in (key[i], dest_key[i]) if k is not None]
         for i in moves:
             if i not in blocked and (ends.count(key[i]) > 1 or ends.count(dest_key[i]) > 1):
@@ -211,7 +232,7 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
     where: dict[tuple, list] = {}
     for i, r in enumerate(rows):
         if planned[i]:
-            where.setdefault(planned[i], [root / _norm(r["path"]), _norm(r["path"]), key[i]])
+            where.setdefault(planned[i], [root / _norm(r["path"]), _norm(r["path"]), key[i], ""])
     order = list(range(len(rows)))
     if grouped:  # moves first, so a copy that's moved vouches from where it went
         order = [i for i in order if act[i] in MOVES] + [i for i in order if act[i] not in MOVES]
@@ -227,7 +248,9 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
                 ident = planned[k]
                 if ident is None:
                     raise Unsure(f"{rel} wasn't there when the sheet was read")
-                path, final, final_key = where[ident]
+                path, final, final_key, unsettled = where[ident]
+                if unsettled:
+                    raise Unsure(f"{rel} wasn't moved as planned ({unsettled}); preview again")
                 if ident == candidate[:2]:
                     raise Unsure(f"{rel} is the same file as {rows[i]['path']}")
                 if final_key is None:
@@ -236,7 +259,10 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
                     raise Unsure(f"{final} is in quarantine")
                 if ident in removing_ids or final_key in removal_keys:
                     raise Unsure(f"{final} is being removed too")
-                _regular(root, path, final)
+                if path == root / final:  # read where it's judged: in place, or moved
+                    _regular(root, path, final)
+                else:  # a preview: read where it is now, judged above by where it's going
+                    _file(path, rel)
                 if _identity(path) != ident:
                     raise Unsure(f"a different file is at {final} now than {rel} was")
                 digest, snap = _read(path, final)
@@ -262,6 +288,7 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
             "path": rel,
             "target": target,
         }
+        unexpected = False  # a failure no preview could have shown
         try:
             src = _inside(root, rel)
             if action not in ("remove", *MOVES):
@@ -269,6 +296,7 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
             if i in blocked:
                 raise ValueError(blocked[i])
             if grouped and _identity(src) != planned[i]:  # moves ran first: still the same?
+                unexpected = True
                 raise ValueError(f"a different file is at {rel} now than when the sheet was read")
             if group[i] and action == "remove":
                 record.update(_remove_grouped(root, i, src, rel, evidence[group[i]], planned,
@@ -295,13 +323,18 @@ def run(root, decisions, log_path, do=False, delete=False, log=print) -> dict:
                     if dest is None:
                         src.unlink()
                     else:
+                        unexpected = True  # past every check the preview makes
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         shutil.move(str(src), str(dest))
                     record["result"] = "done"
                 if action in MOVES and planned[i]:  # it vouches from where it went
                     final = destination(i)
-                    where[planned[i]] = [dest if do else src, final, dest_key.get(i)]
+                    where[planned[i]] = [dest if do else src, final, dest_key.get(i), ""]
         except (ValueError, OSError) as exc:
+            if unexpected and action in MOVES and planned[i] and planned[i] in where:
+                # The plan had it moved; the run couldn't. Whatever removal it was to vouch
+                # for waits for a fresh preview, rather than one the preview didn't show.
+                where[planned[i]][3] = str(exc)
             record["result"], record["detail"] = (
                 ("failed" if isinstance(exc, OSError) else "skipped"),
                 str(exc),

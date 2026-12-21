@@ -39,8 +39,9 @@ verified to survive. The survivor must be:
   case-insensitive disk (the Mac's default) the same name in other capitals, is the same
   file, and a path listed twice is one file;
 - **a real file in the collection**, where it ends up: not a link, not reached through a
-  link that leads outside the folder, and not in `_removed/` (a keeper moved into either
-  can't vouch, in the preview as in the run);
+  link that leads outside the folder, and not in `_removed/`. It's judged by where it ends
+  up, not where it starts: a keeper moved into either can't vouch, and one moved out of
+  `_removed/` into the collection can, in the preview as in the run;
 - **not being removed itself** by any row of the sheet, grouped or not, by any path that
   leads to it, through a linked folder or in other capitals;
 - **read just now and found to have the group's SHA-256.**
@@ -67,10 +68,13 @@ log says why for each:
 - a move of a file the sheet also removes, and that removal;
 - a move into or out of a path another move in the sheet also uses (moving `a` to `b` and
   `b` to `c`, say): what it finds would depend on the other;
-- a removal by a path that leads outside the collection through a link.
+- a removal by a path that leads outside the collection through a link;
+- a move into a folder that's there but isn't a folder (a file of that name).
 
 Every removal, grouped or not, must still find the file that was there when the sheet was
-read. A sheet with no grouped removals runs in its own row order, as it always has.
+read. And a run never removes more than its preview showed: if a move the plan expected
+fails in the run (a disk error, a file changed since), the copy it was moving can't vouch
+for any removal until the sheet is previewed again. A sheet with no grouped removals runs in its own row order, as it always has.
 
 That is a change for one kind of sheet: one that removes a file and then, in a later row,
 moves another file onto its path, when the sheet also removes a duplicate. Before, the
@@ -82,8 +86,9 @@ into a path it also comes from.
 group of three hour-long video files, keeping one, reads about four of them. Nothing is
 carried over from a dry run: the run reads everything again.
 
-Paths are read exactly as the sheet gives them: a space at the start or end of a name is
-part of it, as in the inventory.
+A file's `path` is read exactly as the sheet gives it: a space at the start or end of a name
+is part of it, as in the inventory. A `target` is trimmed of spaces at either end, as it
+always has been, so a move or rename can't make a name that begins or ends with one.
 
 **What it can't promise.** Between the last check and the removal there is a moment in
 which another program could still change or delete the survivor. Run `apply` on a batch
