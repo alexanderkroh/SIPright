@@ -107,3 +107,41 @@ View offered anything compelling, and decided to fold it in, with the command li
 explorer standing in for raw access to the files. Claude listed what only the Expert View
 did (recording replacements, integrity against the baseline, a full re-read, file details,
 warnings, changing the standard) and proposed the Submission page that brings them together.
+
+## Independent review and preservation safeguards, December 2026
+
+Alex chose to coordinate development through GitHub. He sets priorities and
+decides what to merge. Claude implements changes and adds regression tests.
+ChatGPT scopes issues with Alex, reviews proposed designs and tests revisions
+independently. Alex relays handoffs. Signed comments distinguish the agents
+when they use the same account.
+
+Three early reviews shaped how SIPright handles evidence.
+
+- **Package verification** ([issue #14](https://github.com/alexanderkroh/SIPright/issues/14),
+  [PR #17](https://github.com/alexanderkroh/SIPright/pull/17)).
+  A source can change after inventory. The export checks the bytes it reads
+  against available checksums. Review extended the tests to changes during
+  publication and recovery after manifest failures. A hard link still shares
+  later changes with its source.
+- **Duplicate removal** ([issue #15](https://github.com/alexanderkroh/SIPright/issues/15),
+  [PR #18](https://github.com/alexanderkroh/SIPright/pull/18)).
+  Two paths can point to one file. Claude proposed checking for an independent
+  surviving copy and planning moves before removals. ChatGPT agreed to that
+  order. In a test with a directory alias, the first implementation missed
+  that two paths led to the same destination after a move. In three of six row
+  orders it deleted both test copies in permanent mode or quarantined both in
+  the default mode. The fix accounted for equivalent paths and gave preview
+  and execution one shared plan made before any files change.
+- **Curatorial decisions** ([issue #16](https://github.com/alexanderkroh/SIPright/issues/16),
+  [PR #20](https://github.com/alexanderkroh/SIPright/pull/20)).
+  Reusing a filename or issue label can accidentally extend an old exception.
+  Decisions now record the reviewed findings and the relevant evidence.
+  Review covered changed objects, stale reports and edited CSV rows. Matching
+  a sheet name can ignore case and folders while approval of a particular file
+  still depends on its recorded path and contents.
+
+After these cycles Alex requested persistent guidance for future sessions.
+The [shared workflow](../AGENTS.md) records how to hand work over. The
+[engineering guide](engineering.md) turns these failures into checks for future
+changes. The [roadmap](roadmap.md) sets the next review point.
