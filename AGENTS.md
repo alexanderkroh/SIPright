@@ -36,9 +36,8 @@ as short as “Review PR #20 at commit c12d136.”
 
 When committing under Alex's account, credit the contributing agent in a
 `Co-Authored-By` trailer using its verified identity when available. Otherwise
-identify the agent in the commit message. Claude's tooling may also add a
-`Claude-Session` trailer. Session links are optional. Keep private conversation
-links out of the repository.
+identify the agent in the commit message. Omit `Claude-Session` trailers and
+other private conversation links from new commits. Leave existing history intact.
 
 ## Where to look
 

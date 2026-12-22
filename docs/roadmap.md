@@ -18,8 +18,7 @@ copies and the scope of curatorial decisions. See the
 
 [Issue #19](https://github.com/alexanderkroh/SIPright/issues/19) proposes local
 generation of a missing video access MP4 from an eligible preservation master.
-See the issue for
-scope, policy decisions and acceptance criteria.
+See the issue for scope, policy decisions and acceptance criteria.
 
 ## Questions for future triage
 

@@ -12,9 +12,11 @@ throughout design, implementation and review.
 ## Before implementation
 
 Preserve existing behavior, file formats and decision sheets unless Alex
-explicitly authorizes a compatibility break. If compatibility would violate a
-preservation principle, stop the affected work and document the conflict for
-Alex. Keep refactoring within the issue's scope.
+explicitly authorizes a compatibility break. Flag proposed breaks as **Needs Alex**
+in the issue’s design discussion. Explain who would be affected and how they
+could migrate. Wait for Alex’s decision before implementing the break. If
+compatibility would violate a preservation principle, stop the affected work
+and document the conflict for Alex. Keep refactoring within the issue's scope.
 
 For significant work, describe a concrete failure or user need, the proposed
 behavior and what stays out of scope. State the condition that must remain true
